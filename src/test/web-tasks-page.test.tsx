@@ -296,6 +296,7 @@ describe("Tasks page layouts", () => {
 		await click(button(page, "View"));
 		expect(button(page, "Filtered only").getAttribute("aria-pressed")).toBe("true");
 		await click(button(page, "Direct blockers"));
+		expect(search().get("scope")).toBe("direct");
 		expect(ids()).toEqual(["task-2", "task-3", "task-4"]);
 		expect(button(page, "Dependencies · task-2").textContent).toBe("+1");
 		expect(rings()).toEqual(["1", "1"]);
@@ -383,6 +384,60 @@ describe("Tasks page layouts", () => {
 		});
 		return { page, card, box, edges, escape };
 	}
+
+	it("restores a shared Flow focus and resets only Flow settings", async () => {
+		const tasks = [
+			createTask({ id: "task-1", title: "Prepare", milestone: "m-1" }),
+			createTask({ id: "task-2", title: "Ship", milestone: "m-2", dependencies: ["task-1"] }),
+		];
+		const filters = "?milestone=m-2&view=compact";
+		const page = renderPage("/flow" + filters + "&scope=full&group=priority&done=show&focus=task-2&direction=up&depth=all", {
+			tasks: withReadiness(tasks, { tasks, statuses: STATUSES, archivedTasks: [] }),
+		});
+		expect(page.querySelector(".flow-inspection")?.getAttribute("data-flow-id")).toBe("task-2");
+		expect(comboboxValue(select(page, "Depth"))).toBe("Infinity");
+		expect(comboboxValue(select(page, "Direction"))).toBe("up");
+		await setSelectValue(select(page, "Depth"), "2");
+		await setSelectValue(select(page, "Direction"), "both");
+		expect(search().get("depth")).toBe("2");
+		expect(search().has("direction")).toBe(false);
+		await click(button(page, "task-2 ×"));
+		expect(window.location.search).toBe(filters + "&scope=full&group=priority&done=show");
+		expect(comboboxValue(select(page, "Group by"))).toBe("priority");
+		await setSelectValue(select(page, "Group by"), "assignee");
+		expect(search().get("group")).toBe("assignee");
+		await click(button(page, "View"));
+		await click(button(page, "Reset view"));
+		expect(window.location.search).toBe(filters);
+		expect(comboboxValue(select(page, "Group by"))).toBe("none");
+		expect(page.querySelectorAll(".flow-item")).toHaveLength(1);
+	});
+
+	it("remembers display preferences across Flow visits without adding them to the link", async () => {
+		const { page } = renderFlow([
+			createTask({ id: "task-1", title: "Prepare" }),
+			createTask({ id: "task-2", title: "Ship", dependencies: ["task-1"] }),
+		]);
+		await click(button(page, "View"));
+		await click(button(page, "Readiness"));
+		await click(button(page, "Minimap"));
+		await click(button(page, "View"));
+		await click(page.querySelector(".flow-legend [aria-expanded]")!);
+		expect(window.location.search).toBe("");
+		async function revisit() {
+			await click(layoutLink(page, "List"));
+			await click(layoutLink(page, "Flow"));
+			return [
+				page.querySelector(".task-flow")?.getAttribute("data-lines"),
+				page.querySelector(".flow-legend")?.getAttribute("data-open"),
+				!!page.querySelector(".flow-mini"),
+			];
+		}
+		expect(await revisit()).toEqual(["readiness", "true", true]);
+		await click(button(page, "View"));
+		await click(button(page, "Reset view"));
+		expect(await revisit()).toEqual(["default", "false", false]);
+	});
 
 	it("colors a chain through a status change, then restores the overview colors after focus", async () => {
 		const { page, card, escape } = renderFlow([

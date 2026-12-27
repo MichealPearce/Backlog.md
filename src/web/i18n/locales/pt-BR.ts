@@ -205,6 +205,7 @@ export const ptBR = {
 	"flow.view": "Exibir",
 	"flow.fullscreen": "Tela cheia",
 	"flow.exitFullscreen": "Sair da tela cheia",
+	"flow.reset": "Redefinir visualização",
 	"flow.map": "Minimapa",
 	"flow.expandLevel": "Expandir um nível",
 	"flow.expandAll": "Expandir tudo",

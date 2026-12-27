@@ -204,6 +204,7 @@ export const zhCN = {
 	"flow.view": "视图",
 	"flow.fullscreen": "全屏",
 	"flow.exitFullscreen": "退出全屏",
+	"flow.reset": "重置视图",
 	"flow.map": "缩略图",
 	"flow.expandLevel": "展开一级",
 	"flow.expandAll": "全部展开",

@@ -16,7 +16,8 @@ import AcceptanceCriteriaProgress from "./AcceptanceCriteriaProgress";
 import type { MenuAction } from "./ActionsMenu";
 import FlowMinimap from "./FlowMinimap";
 import FlowPorts from "./FlowPorts";
-import FlowToolbar, { useFlowOptions } from "./FlowToolbar";
+import { useFlowOptions } from "../hooks/useFlowOptions";
+import FlowToolbar from "./FlowToolbar";
 import FlowTaskCard from "./FlowTaskCard";
 import { FlowMap } from "./FlowMap";
 import OpenQuestionsMark from "./OpenQuestionsMark";
@@ -51,7 +52,7 @@ export default function TaskFlowView({
 	project,
 }: FlowProps) {
 	const { t, tPlural } = useI18n();
-	const options = useFlowOptions();
+	const options = useFlowOptions(project);
 	const { group, done, mini, fullscreen } = options;
 	const camera = useFlowCamera();
 	const { zoom, viewport } = camera;
@@ -69,12 +70,12 @@ export default function TaskFlowView({
 		[records, options.scope],
 	);
 	const byId = useMemo(() => new Map(records.map((card) => [card.id, card])), [records]);
-	const navigation = useFlowNavigation(byId, camera, reveal, () => setRelations(undefined), hidden);
+	const navigation = useFlowNavigation(byId, camera, reveal, () => setRelations(undefined), hidden, options);
 	const { selectedId, inspected, links, hover, setHover, show, controls } = navigation;
 	const { focus, dismiss } = controls;
 	const [obstacle, setObstacle] = useState<ExpandedCard>();
 	const overviewGraph = useMemo(() => flowGraph(shown, folded, hidden), [shown, folded, hidden]);
-	const overviewZoom = group === "none" ? 1 : (focus?.origin.zoom ?? zoom);
+	const overviewZoom = group === "none" ? 1 : (navigation.originZoom ?? zoom);
 	const overview = useMemo(
 		() => layoutFlow(overviewGraph, group, closed, recommendedId, overviewZoom),
 		[overviewGraph, group, closed, recommendedId, overviewZoom],
@@ -165,9 +166,9 @@ export default function TaskFlowView({
 			setClosed(new Set());
 		}
 	}
-	function resetView() {
+	function resetView(clearHistory = false) {
 		setClosed(new Set());
-		navigation.resetView();
+		navigation.resetView(clearHistory);
 	}
 	function indicators(task?: Task, density: "card" | "list" = "card") {
 		if (!task) return null;
@@ -326,6 +327,15 @@ export default function TaskFlowView({
 			viewActions.push({ label: t("flow.collapseAll"), onSelect: () => setFolded(new Set(graph.children.keys())) });
 		}
 	}
+	viewActions.push({
+		label: t("flow.reset"),
+		onSelect: () => {
+			options.reset();
+			setFolded(new Set());
+			lock();
+			resetView(true);
+		},
+	});
 	if (!focus && noMilestone && layout.bands.length > 1)
 		actions.push({
 			label: t("tasks.noMilestone") + " · " + noMilestone.cards.length,
@@ -364,7 +374,7 @@ export default function TaskFlowView({
 				if (relations) setRelations(undefined);
 				else if (entry) lock();
 				else if (focus) dismiss();
-				else if (fullscreen) options.update({ fullscreen: false });
+				else if (fullscreen) options.setFullscreen(false);
 				else return;
 				event.stopPropagation();
 			}}
@@ -440,7 +450,16 @@ export default function TaskFlowView({
 						</p>
 					)}
 				</div>
-				{legend.entries.size > 0 && <FlowLegend legend={legend} locked={locked} preview={setPreview} lock={lock} />}
+				{legend.entries.size > 0 && (
+					<FlowLegend
+						open={options.legendOpen}
+						setOpen={(legendOpen) => options.update({ legendOpen })}
+						legend={legend}
+						locked={locked}
+						preview={setPreview}
+						lock={lock}
+					/>
+				)}
 				{mapped && (
 					<div className="flow-zoom flex items-center gap-1">
 						<Button size="sm" title={t("flow.zoomOut")} onClick={() => camera.animate(zoom / 1.25)}>

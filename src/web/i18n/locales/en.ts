@@ -208,6 +208,7 @@ export const en = {
 	"flow.view": "View",
 	"flow.fullscreen": "Full screen",
 	"flow.exitFullscreen": "Exit full screen",
+	"flow.reset": "Reset view",
 	"flow.map": "Minimap",
 	"flow.expandLevel": "Expand one level",
 	"flow.expandAll": "Expand all",

@@ -205,6 +205,7 @@ export const es = {
 	"flow.view": "Vista",
 	"flow.fullscreen": "Pantalla completa",
 	"flow.exitFullscreen": "Salir de pantalla completa",
+	"flow.reset": "Restablecer vista",
 	"flow.map": "Minimapa",
 	"flow.expandLevel": "Expandir un nivel",
 	"flow.expandAll": "Expandir todo",

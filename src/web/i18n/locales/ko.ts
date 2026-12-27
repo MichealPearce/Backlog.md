@@ -205,6 +205,7 @@ export const ko = {
 	"flow.view": "보기",
 	"flow.fullscreen": "전체 화면",
 	"flow.exitFullscreen": "전체 화면 종료",
+	"flow.reset": "보기 초기화",
 	"flow.map": "미니맵",
 	"flow.expandLevel": "한 단계 펼치기",
 	"flow.expandAll": "모두 펼치기",

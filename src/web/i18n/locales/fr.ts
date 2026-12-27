@@ -204,6 +204,7 @@ export const fr = {
 	"flow.view": "Affichage",
 	"flow.fullscreen": "Plein écran",
 	"flow.exitFullscreen": "Quitter le plein écran",
+	"flow.reset": "Réinitialiser la vue",
 	"flow.map": "Mini-carte",
 	"flow.expandLevel": "Déplier un niveau",
 	"flow.expandAll": "Tout déplier",

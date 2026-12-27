@@ -1,4 +1,4 @@
-import { useState } from "react";
+import type { useFlowOptions } from "../hooks/useFlowOptions";
 import { useI18n } from "../contexts/I18nContext";
 import type { useFlowNavigation } from "../hooks/useFlowNavigation";
 import { type flowStatusSegments, lineModes, type LineMode } from "../lib/flow-colors";
@@ -8,32 +8,6 @@ import ActionsMenu, { type MenuAction } from "./ActionsMenu";
 import { StackedBar } from "./charts/StackedBar";
 import FlowActions from "./FlowActions";
 import { Button, SegmentedControl, SelectPopover, IconButton, ExpandIcon, CloseIcon } from "./ui";
-
-interface Options {
-	group: string;
-	scope: DependencyScope;
-	done: string;
-	mini: boolean;
-	fullscreen: boolean;
-	overviewMode: LineMode;
-	focusMode: LineMode;
-}
-
-export function useFlowOptions() {
-	const [options, setOptions] = useState<Options>({
-		group: "none",
-		scope: "filtered",
-		done: "dim",
-		mini: false,
-		fullscreen: false,
-		overviewMode: "default",
-		focusMode: "relationship",
-	});
-	function update(change: Partial<Options>) {
-		setOptions((current) => ({ ...current, ...change }));
-	}
-	return { ...options, update };
-}
 
 interface Props {
 	options: ReturnType<typeof useFlowOptions>;
@@ -100,7 +74,7 @@ export default function FlowToolbar({
 	}
 	function changeScope(scope: DependencyScope) {
 		if (scope === options.scope) return;
-		update({ scope });
+		options.changeGraph({ scope });
 		resetView();
 	}
 	const screenLabel = t(fullscreen ? "flow.exitFullscreen" : "flow.fullscreen");
@@ -154,7 +128,7 @@ export default function FlowToolbar({
 						value={group}
 						choices={groups.map(([value, label]) => ({ value, label }))}
 						onChange={(value) => {
-							update({ group: value });
+							options.changeGraph({ group: value });
 							resetView();
 						}}
 					>
@@ -164,42 +138,40 @@ export default function FlowToolbar({
 				)}
 			</div>
 
-			{(mapped || hasExternal || hasCompleted || viewActions.length > 0) && (
-				<FlowActions actions={viewActions}>
-					{hasExternal && !focus && (
-						<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.scope")}>
-							<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.scope")}</div>
-							{dependencyScopes.map((scope) =>
-								viewOption(t(`flow.scope.${scope}`), scope === options.scope, () => changeScope(scope), scope),
-							)}
-						</div>
-					)}
-					{(layout.links.length > 0 || focus) && (
-						<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.lineColor")}>
-							<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.lineColor")}</div>
-							{choices.map((mode) =>
-								viewOption(t(`flow.lines.${mode}`), mode === lineMode, () => setLineMode(mode), mode),
-							)}
-						</div>
-					)}
-					{hasCompleted && (
-						<div className="mb-1 border-b border-line p-2">
-							<div className="mb-1 text-xs text-ink-2">{t("stats.completed")}</div>
-							<SegmentedControl
-								size="sm"
-								label={t("stats.completed")}
-								value={done}
-								options={(["hide", "show", "dim"] as const).map((value) => ({ value, label: t(`flow.${value}`) }))}
-								onChange={(value) => {
-									update({ done: value });
-									resetView();
-								}}
-							/>
-						</div>
-					)}
-					{mapped && viewOption(t("flow.map"), mini, () => update({ mini: !mini }))}
-				</FlowActions>
-			)}
+			<FlowActions actions={viewActions}>
+				{hasExternal && !focus && (
+					<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.scope")}>
+						<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.scope")}</div>
+						{dependencyScopes.map((scope) =>
+							viewOption(t(`flow.scope.${scope}`), scope === options.scope, () => changeScope(scope), scope),
+						)}
+					</div>
+				)}
+				{(layout.links.length > 0 || focus) && (
+					<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.lineColor")}>
+						<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.lineColor")}</div>
+						{choices.map((mode) =>
+							viewOption(t(`flow.lines.${mode}`), mode === lineMode, () => setLineMode(mode), mode),
+						)}
+					</div>
+				)}
+				{hasCompleted && (
+					<div className="mb-1 border-b border-line p-2">
+						<div className="mb-1 text-xs text-ink-2">{t("stats.completed")}</div>
+						<SegmentedControl
+							size="sm"
+							label={t("stats.completed")}
+							value={done}
+							options={(["hide", "show", "dim"] as const).map((value) => ({ value, label: t(`flow.${value}`) }))}
+							onChange={(value) => {
+								options.changeGraph({ done: value });
+								resetView();
+							}}
+						/>
+					</div>
+				)}
+				{mapped && viewOption(t("flow.map"), mini, () => update({ mini: !mini }))}
+			</FlowActions>
 			{!focus && counts.length > 0 && (
 				<div className="flow-counts" aria-live="polite">
 					<div
@@ -225,7 +197,7 @@ export default function FlowToolbar({
 						menuClassName="absolute right-0 top-full mt-1 w-52 max-h-64"
 					/>
 				)}
-				<IconButton label={screenLabel} title={screenLabel} onClick={() => update({ fullscreen: !fullscreen })}>
+				<IconButton label={screenLabel} title={screenLabel} onClick={() => options.setFullscreen(!fullscreen)}>
 					{fullscreen ? <CloseIcon /> : <ExpandIcon />}
 				</IconButton>
 			</div>

@@ -206,6 +206,7 @@ export const de = {
 	"flow.view": "Ansicht",
 	"flow.fullscreen": "Vollbild",
 	"flow.exitFullscreen": "Vollbild verlassen",
+	"flow.reset": "Ansicht zurücksetzen",
 	"flow.map": "Minikarte",
 	"flow.expandLevel": "Eine Ebene öffnen",
 	"flow.expandAll": "Alle öffnen",

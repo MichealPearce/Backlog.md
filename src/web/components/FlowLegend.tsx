@@ -5,14 +5,15 @@ import { ChevronDownIcon } from "./ui";
 
 interface Props {
 	legend: Legend;
+	open: boolean;
+	setOpen: (open: boolean) => void;
 	locked?: string;
 	preview: (key?: string) => void;
 	lock: (key?: string) => void;
 }
 
-export default function FlowLegend({ legend, locked, preview, lock }: Props) {
+export default function FlowLegend({ legend, locked, preview, lock, open, setOpen }: Props) {
 	const { t } = useI18n();
-	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const [limit, setLimit] = useState(40);
 	useEffect(() => {

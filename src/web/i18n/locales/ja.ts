@@ -205,6 +205,7 @@ export const ja = {
 	"flow.view": "表示",
 	"flow.fullscreen": "全画面表示",
 	"flow.exitFullscreen": "全画面表示を終了",
+	"flow.reset": "表示をリセット",
 	"flow.map": "ミニマップ",
 	"flow.expandLevel": "1 階層展開",
 	"flow.expandAll": "すべて展開",
