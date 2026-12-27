@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useI18n } from "../contexts/I18nContext";
 import type { useFlowNavigation } from "../hooks/useFlowNavigation";
 import { type flowStatusSegments, lineModes, type LineMode } from "../lib/flow-colors";
+import { dependencyScopes, type DependencyScope } from "../lib/flow-graph";
 import type { FlowLayout } from "../lib/flow-layout";
 import ActionsMenu, { type MenuAction } from "./ActionsMenu";
 import { StackedBar } from "./charts/StackedBar";
@@ -10,6 +11,7 @@ import { Button, SegmentedControl, SelectPopover, IconButton, ExpandIcon, CloseI
 
 interface Options {
 	group: string;
+	scope: DependencyScope;
 	done: string;
 	mini: boolean;
 	fullscreen: boolean;
@@ -20,6 +22,7 @@ interface Options {
 export function useFlowOptions() {
 	const [options, setOptions] = useState<Options>({
 		group: "none",
+		scope: "filtered",
 		done: "dim",
 		mini: false,
 		fullscreen: false,
@@ -38,6 +41,7 @@ interface Props {
 	layout: FlowLayout;
 	counts: ReturnType<typeof flowStatusSegments>;
 	hasCompleted: boolean;
+	hasExternal: boolean;
 	actions: MenuAction[];
 	viewActions: MenuAction[];
 	resetView: () => void;
@@ -49,6 +53,7 @@ export default function FlowToolbar({
 	layout,
 	counts,
 	hasCompleted,
+	hasExternal,
 	actions,
 	viewActions,
 	resetView,
@@ -77,7 +82,7 @@ export default function FlowToolbar({
 			</Button>
 		);
 	}
-	function viewOption(label: string, pressed: boolean, onClick: () => void, mode?: LineMode) {
+	function viewOption(label: string, pressed: boolean, onClick: () => void, mode?: LineMode | DependencyScope) {
 		const padding = mode ? "px-1.5 py-1" : "px-2.5 py-1.5";
 		return (
 			<button
@@ -92,6 +97,11 @@ export default function FlowToolbar({
 				{pressed && <span aria-hidden>✓</span>}
 			</button>
 		);
+	}
+	function changeScope(scope: DependencyScope) {
+		if (scope === options.scope) return;
+		update({ scope });
+		resetView();
 	}
 	const screenLabel = t(fullscreen ? "flow.exitFullscreen" : "flow.fullscreen");
 	return (
@@ -154,8 +164,16 @@ export default function FlowToolbar({
 				)}
 			</div>
 
-			{(mapped || hasCompleted || viewActions.length > 0) && (
+			{(mapped || hasExternal || hasCompleted || viewActions.length > 0) && (
 				<FlowActions actions={viewActions}>
+					{hasExternal && !focus && (
+						<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.scope")}>
+							<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.scope")}</div>
+							{dependencyScopes.map((scope) =>
+								viewOption(t(`flow.scope.${scope}`), scope === options.scope, () => changeScope(scope), scope),
+							)}
+						</div>
+					)}
 					{(layout.links.length > 0 || focus) && (
 						<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.lineColor")}>
 							<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.lineColor")}</div>

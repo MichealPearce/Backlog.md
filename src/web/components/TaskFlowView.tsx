@@ -9,7 +9,7 @@ import { useI18n } from "../contexts/I18nContext";
 import { layoutFocus } from "../lib/flow-focus";
 import FlowInspection from "./FlowInspection";
 import { useFlowCamera } from "../hooks/useFlowCamera";
-import { flowRecords, flowGraph, type FlowCard } from "../lib/flow-graph";
+import { flowRecords, flowGraph, scopeRecords, type FlowCard } from "../lib/flow-graph";
 import { RIBBON, layoutFlow } from "../lib/flow-layout";
 import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard } from "../lib/flow-routing";
 import AcceptanceCriteriaProgress from "./AcceptanceCriteriaProgress";
@@ -64,20 +64,24 @@ export default function TaskFlowView({
 		[tasks, visibleTasks, statuses, milestones, archived, priorities],
 	);
 	const records = useMemo(() => (done === "hide" ? cards : [...cards, ...completed]), [cards, completed, done]);
+	const { shown, matching, hidden, hasExternal } = useMemo(
+		() => scopeRecords(records, options.scope),
+		[records, options.scope],
+	);
 	const byId = useMemo(() => new Map(records.map((card) => [card.id, card])), [records]);
-	const navigation = useFlowNavigation(byId, camera, reveal, () => setRelations(undefined));
+	const navigation = useFlowNavigation(byId, camera, reveal, () => setRelations(undefined), hidden);
 	const { selectedId, inspected, links, hover, setHover, show, controls } = navigation;
 	const { focus, dismiss } = controls;
 	const [obstacle, setObstacle] = useState<ExpandedCard>();
-	const overviewGraph = useMemo(() => flowGraph(records, folded), [records, folded]);
+	const overviewGraph = useMemo(() => flowGraph(shown, folded, hidden), [shown, folded, hidden]);
 	const overviewZoom = group === "none" ? 1 : (focus?.origin.zoom ?? zoom);
 	const overview = useMemo(
 		() => layoutFlow(overviewGraph, group, closed, recommendedId, overviewZoom),
 		[overviewGraph, group, closed, recommendedId, overviewZoom],
 	);
 	const graph = useMemo(
-		() => (focus && folded.size ? flowGraph(records, new Set()) : overviewGraph),
-		[!!focus, folded, records, overviewGraph],
+		() => (focus && (folded.size || hidden.size) ? flowGraph(records, new Set()) : overviewGraph),
+		[!!focus, folded, hidden, records, overviewGraph],
 	);
 	const expanded = zoom >= 0.7 && obstacle?.id === focus?.id ? obstacle : undefined;
 	const detailHeight = zoom < 0.7 ? CARD_HEIGHT : (expanded?.height ?? 210);
@@ -151,7 +155,7 @@ export default function TaskFlowView({
 	});
 	const detail = zoom < 0.35 ? "overview" : zoom < 0.7 ? "compact" : zoom < 1.2 ? "standard" : "detail";
 	const expandedId = detail === "compact" || detail === "overview" ? undefined : focus?.id;
-	const counts = useMemo(() => flowStatusSegments(records, t, "toolbar"), [records, t]);
+	const counts = useMemo(() => flowStatusSegments(matching, t, "toolbar"), [matching, t]);
 	const ready = counts.find(({ key }) => key === "ready")?.value ?? 0;
 	const mapped = layout.columns.length > 0;
 	const noMilestone = group === "milestone" && layout.bands.find((band) => !band.key);
@@ -224,7 +228,11 @@ export default function TaskFlowView({
 			<FlowTaskCard
 				key={card.id}
 				card={card}
-				ports={mapped && <FlowPorts id={card.id} graph={graph} scene={scene} inspect={inspect} onHover={setHover} />}
+				ports={
+					(mapped || graph.hiddenParents.has(card.id)) && (
+						<FlowPorts id={card.id} graph={graph} scene={scene} inspect={inspect} onHover={setHover} />
+					)
+				}
 				relationship={
 					card.id === scene?.parent
 						? "parent"
@@ -299,7 +307,7 @@ export default function TaskFlowView({
 		[t("flow.independent"), layout.independent.length],
 		[t("flow.unresolved"), layout.stalled.length],
 	];
-	const candidates = (focus ? records : available).filter((card) => card.state === "ready");
+	const candidates = (focus ? matching : available).filter((card) => !card.node?.outsideScope && card.state === "ready");
 	const nextReady = candidates.length
 		? candidates[(candidates.findIndex((card) => card === selected) + 1) % candidates.length]
 		: undefined;
@@ -367,6 +375,7 @@ export default function TaskFlowView({
 				layout={layout}
 				counts={counts}
 				hasCompleted={completed.length > 0}
+				hasExternal={hasExternal}
 				actions={actions}
 				viewActions={viewActions}
 				resetView={resetView}
@@ -402,6 +411,7 @@ export default function TaskFlowView({
 								<FlowInspection
 									key={inspected.id}
 									task={inspected.task}
+									outsideScope={inspected.node?.outsideScope}
 									onBounds={setObstacle}
 									centerX={scene.centerX}
 									middle={scene.middle}
@@ -465,10 +475,16 @@ export default function TaskFlowView({
 								onMouseLeave={() => setHover(undefined)}
 								onClick={() => {
 									setHover(undefined);
-									show(id);
+									if (!focus && hidden.has(id)) {
+										const origin = relations.anchor.closest<HTMLElement>("[data-flow-id]");
+										show(id, { focus: true, returnId: origin?.dataset.flowId });
+									} else show(id);
 								}}
 							>
 								{id} · {byId.get(id)?.task?.title ?? t("flow.ambiguous")}
+								{!focus && hidden.has(id) && (
+									<span className="block text-xs text-you">{t("flow.outside")}</span>
+								)}
 							</button>
 						))}
 					</aside>

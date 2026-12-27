@@ -73,7 +73,29 @@ function trace(start: string, edges: Map<string, Set<string>>, depth: number) {
 	return { visited, expanded };
 }
 
-export function flowGraph(cards: FlowCard[], folded: Set<string>) {
+export const dependencyScopes = ["filtered", "direct", "full"] as const;
+export type DependencyScope = (typeof dependencyScopes)[number];
+
+// Limit only the overview. Focus and readiness still use the full prerequisite chain.
+export function scopeRecords(records: FlowCard[], scope: DependencyScope) {
+	const hidden = new Set<string>();
+	for (const card of records) {
+		if (card.node?.outsideScope) hidden.add(card.id);
+	}
+	const hasExternal = hidden.size > 0;
+	const matching = hasExternal ? records.filter((card) => !hidden.has(card.id)) : records;
+	if (scope === "full") hidden.clear();
+	if (hasExternal && scope === "direct") {
+		for (const card of matching) {
+			for (const id of card.node?.blockers ?? []) hidden.delete(id);
+		}
+	}
+	const shown =
+		scope === "filtered" ? matching : hidden.size ? records.filter((card) => !hidden.has(card.id)) : records;
+	return { shown, matching, hidden, hasExternal };
+}
+
+export function flowGraph(cards: FlowCard[], folded: Set<string>, hidden?: ReadonlySet<string>) {
 	const tasks = cards.flatMap((card) => (card.task ? [card.task] : []));
 	const hierarchy = createTaskHierarchy(tasks);
 	const roots = findTopLevelTasks(tasks, hierarchy);
@@ -101,6 +123,7 @@ export function flowGraph(cards: FlowCard[], folded: Set<string>) {
 	}
 	const cardsByOpenId = new Set(cards.filter((c) => c.node).map((c) => c.id));
 	const ids = new Map(cards.map((c) => [canonicalTaskId(c.id), c.id]));
+	const hiddenParents = new Map<string, Set<string>>();
 	const parents = new Map<string, Set<string>>();
 	const dependents = new Map<string, Set<string>>();
 	for (const card of cards) {
@@ -112,6 +135,11 @@ export function flowGraph(cards: FlowCard[], folded: Set<string>) {
 			if (id && (!card.node || !cardsByOpenId.has(id))) sources.add(id);
 		}
 		for (const source of sources) {
+			if (hidden?.has(source)) {
+				if (!hiddenParents.has(to)) hiddenParents.set(to, new Set());
+				hiddenParents.get(to)?.add(source);
+				continue;
+			}
 			const from = owner.get(source) ?? source;
 			if (from === to) continue;
 			if (!parents.has(to)) parents.set(to, new Set());
@@ -120,7 +148,6 @@ export function flowGraph(cards: FlowCard[], folded: Set<string>) {
 			dependents.get(from)?.add(to);
 		}
 	}
-	// Always lay out the full graph. Focus only changes which cards and routes are drawn.
 	return {
 		hierarchy,
 		visible: cards.filter((card) => !owner.has(card.id)),
@@ -128,6 +155,7 @@ export function flowGraph(cards: FlowCard[], folded: Set<string>) {
 		rootOf,
 		children,
 		parents,
+		hiddenParents,
 		dependents,
 		path: (id: string, focus?: Focus) => {
 			const depth = focus?.depth ?? Number.POSITIVE_INFINITY;

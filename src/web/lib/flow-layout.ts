@@ -116,7 +116,13 @@ export function layoutFlow(
 	const resolved = graph.visible.filter((c) => c.node?.step !== null);
 	const independent: FlowCard[] = [];
 	const connected = resolved.filter((card) => {
-		if (group !== "none" || graph.parents.has(card.id) || graph.dependents.has(card.id)) return true;
+		if (
+			group !== "none" ||
+			graph.parents.has(card.id) ||
+			graph.hiddenParents.has(card.id) ||
+			graph.dependents.has(card.id)
+		)
+			return true;
 		independent.push(card);
 		return false;
 	});

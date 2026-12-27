@@ -8,6 +8,7 @@ export function useFlowNavigation(
 	camera: ReturnType<typeof useFlowCamera>,
 	reveal: (id: string) => void,
 	closeRelations: () => void,
+	hidden: ReadonlySet<string>,
 ) {
 	const [history, setHistory] = useState<{ ids: string[]; cursor: number }>({ ids: [], cursor: -1 });
 	const { ids, cursor } = history;
@@ -51,7 +52,10 @@ export function useFlowNavigation(
 		link.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 	});
 
-	function show(id: string, { index, focus = !!inspection }: { index?: number; focus?: boolean } = {}) {
+	function show(
+		id: string,
+		{ index, focus = !!inspection, returnId }: { index?: number; focus?: boolean; returnId?: string } = {},
+	) {
 		const card = byId.get(id);
 		if (!card || (focus && !card.task)) return;
 		if (focus && id !== inspection?.id) captureTransition();
@@ -66,7 +70,7 @@ export function useFlowNavigation(
 					: {
 							id,
 							origin: camera.position(),
-							initialId: id,
+							initialId: returnId ?? id,
 							previousHistory: history,
 							direction: "both",
 							depth: 1,
@@ -86,8 +90,9 @@ export function useFlowNavigation(
 	function updateFocus(change: Partial<Pick<Focus, "direction" | "depth">>) {
 		if (focus) setInspection({ ...focus, ...change });
 	}
-	const previous = ids.findLastIndex((id, i) => i < cursor && byId.has(id));
-	const next = ids.findIndex((id, i) => i > cursor && byId.has(id));
+	const canVisit = (id: string) => byId.has(id) && (!!focus || !hidden.has(id));
+	const previous = ids.findLastIndex((id, i) => i < cursor && canVisit(id));
+	const next = ids.findIndex((id, i) => i > cursor && canVisit(id));
 	function visit(index: number) {
 		const id = ids[index];
 		return id ? () => show(id, { index }) : undefined;

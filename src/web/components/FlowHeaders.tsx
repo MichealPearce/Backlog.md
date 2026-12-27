@@ -6,8 +6,10 @@ import { flowStatusSegments } from "../lib/flow-colors";
 import type { FlowCard } from "../lib/flow-graph";
 import { type FlowLayout, RIBBON } from "../lib/flow-layout";
 
-function StatusRing({ cards }: { cards: FlowCard[] }) {
+function StatusRing({ cards: column }: { cards: FlowCard[] }) {
 	const { t } = useI18n();
+	const cards = column.filter((card) => !card.node?.outsideScope);
+	if (!cards.length) return null;
 	const segments: string[] = [];
 	const summary: string[] = [];
 	let start = 0;
@@ -58,6 +60,7 @@ export default function FlowHeaders({ layout, zoom, focused, group, milestones, 
 	const ribbons = layout.bands.filter((b) => roadmap && b.key);
 	function ribbon(band: FlowLayout["bands"][number]) {
 		const label = band.key ? (roadmap ? getMilestoneLabel(band.key, milestones) : band.key) : empty;
+		const total = band.cards.filter((card) => !card.node?.outsideScope).length;
 		const done = band.cards.filter((c) => c.state === "done").length;
 		return (
 			<button
@@ -66,13 +69,13 @@ export default function FlowHeaders({ layout, zoom, focused, group, milestones, 
 				className="flow-ribbon focus-ring"
 				aria-expanded={!band.closed}
 				title={
-					showProgress
+					showProgress && total > 0
 						? label +
 							" · " +
 							t("common.percentCompleted", {
-								percent: Math.round((done / band.cards.length) * 100),
+								percent: Math.round((done / total) * 100),
 								done,
-								total: band.cards.length,
+								total,
 							})
 						: label
 				}
@@ -84,8 +87,7 @@ export default function FlowHeaders({ layout, zoom, focused, group, milestones, 
 					<span className="truncate">{label}</span>
 				</span>
 				<span className="ml-auto text-xs text-ink-2">
-					{showProgress && done + "/"}
-					{band.cards.length}
+					{total ? (showProgress ? done + "/" + total : total) : t("flow.outside")}
 				</span>
 			</button>
 		);

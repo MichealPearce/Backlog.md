@@ -162,6 +162,13 @@ span.flow-card { cursor: default; }
 .flow-port { top: 50%; min-width: 20px; height: 20px; border-radius: 12px; transform: translateY(-50%); }
 .flow-port[data-side="left"] { left: -10px; color: var(--color-you); }
 .flow-port[data-side="right"] { right: -10px; }
+.flow-port[data-hidden] {
+    left: auto;
+    right: calc(100% - 10px);
+    padding-inline: 4px;
+    border-color: currentColor;
+    background: color-mix(in srgb, var(--color-you) 14%, var(--color-surface));
+}
 .flow-branch { bottom: 3px; right: 6px; border: 0; background: transparent; color: var(--color-ink-2); }
 .flow-branch button { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 4px; cursor: pointer; }
 .flow-port:hover, .flow-branch button:hover { background: var(--color-hover); border-color: currentColor; }

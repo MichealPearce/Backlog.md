@@ -259,6 +259,57 @@ describe("Tasks page layouts", () => {
 		expect(window.location.search).toBe(query);
 	});
 
+	it("limits overview dependencies to the selected scope without changing readiness or counts", async () => {
+		const tasks = [
+			createTask({ id: "task-1", title: "Start", milestone: "m-1" }),
+			createTask({ id: "task-2", title: "Prepare", milestone: "m-1", dependencies: ["task-1"] }),
+			createTask({ id: "task-3", title: "Build", milestone: "m-2", dependencies: ["task-2"] }),
+			createTask({ id: "task-4", title: "Ship", milestone: "m-2", dependencies: ["task-2", "task-3"] }),
+		];
+		const page = renderPage("/flow?milestone=m-2", {
+			tasks: withReadiness(tasks, { tasks, statuses: STATUSES, archivedTasks: [] }).map(taskRow),
+		});
+		const ids = () => [...page.querySelectorAll<HTMLElement>(".flow-item")].map((e) => e.dataset.flowId).sort();
+		const counts = () => page.querySelector(".flow-counts [role=img]")?.getAttribute("aria-label");
+		const rings = () => [...page.querySelectorAll(".flow-ring")].map((e) => e.textContent);
+		expect(ids()).toEqual(["task-3", "task-4"]);
+		expect(counts()).toContain("Waiting: 2");
+		expect(page.querySelector<HTMLElement>(".flow-column")?.title).toBe("Step 0");
+		expect(page.querySelectorAll(".flow-column")).toHaveLength(2);
+		expect(button(page, "Dependencies · task-3").textContent).toBe("+1");
+		expect(button(page, "Dependencies · task-4").textContent).toBe("1+1");
+		await click(button(page, "Dependencies · task-3"));
+		const outside = page.querySelector<HTMLButtonElement>(".flow-relations > button")!;
+		expect(outside.textContent).toContain("Prepare");
+		const fetchTask = apiClient.fetchTask;
+		apiClient.fetchTask = async (id) => toTaskDetail(tasks.find((task) => task.id === id)!, { tasks, statuses: STATUSES, archivedTasks: [] });
+		try {
+			await click(outside);
+			const detail = page.querySelector(".flow-inspection")!;
+			expect(detail.getAttribute("data-flow-id")).toBe("task-2");
+			expect(detail.textContent).toContain("Outside filter");
+			await act(async () => { detail.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+			expect(ids()).toEqual(["task-3", "task-4"]);
+		} finally {
+			apiClient.fetchTask = fetchTask;
+		}
+		await click(button(page, "View"));
+		expect(button(page, "Filtered only").getAttribute("aria-pressed")).toBe("true");
+		await click(button(page, "Direct blockers"));
+		expect(ids()).toEqual(["task-2", "task-3", "task-4"]);
+		expect(button(page, "Dependencies · task-2").textContent).toBe("+1");
+		expect(rings()).toEqual(["1", "1"]);
+		await click(button(page, "Full chain"));
+		expect(ids()).toEqual(["task-1", "task-2", "task-3", "task-4"]);
+		expect(counts()).toContain("Waiting: 2");
+		expect(counts()).not.toContain("Ready");
+		expect(rings()).toEqual(["1", "1"]);
+		expect(page.querySelector(".flow-port[data-hidden]")).toBeNull();
+		await click(button(page, "Filtered only"));
+		expect(ids()).toEqual(["task-3", "task-4"]);
+		expect(window.location.search).toBe("?milestone=m-2");
+	});
+
 	it("traces an outside blocker in milestone Flow and selects the newly ready task when the blocker finishes", async () => {
 		const start = createTask({
 			id: "task-1", title: "Prepare", milestone: "m-1", status: "In Progress",
@@ -277,6 +328,9 @@ describe("Tasks page layouts", () => {
 		const container = renderPage("/tasks?milestone=m-2", data([start, finish]));
 		await click(layoutLink(container, "Flow"));
 		expect(window.location.search).toBe("?milestone=m-2");
+		await click(button(container, "View"));
+		await click(button(container, "Full chain"));
+		await click(button(container, "View"));
 		expect(container.textContent).toContain("Outside filter");
 		const ship = () => container.querySelector<HTMLAnchorElement>('a[aria-label="Open task-2: Ship"]');
 		const target = ship();

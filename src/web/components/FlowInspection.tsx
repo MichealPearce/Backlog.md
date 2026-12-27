@@ -13,6 +13,7 @@ interface Props {
 	task: Task;
 	project?: string;
 	state: string;
+	outsideScope?: boolean;
 	zoom: number;
 	centerX: number;
 	middle: number;
@@ -34,6 +35,7 @@ function Details({
 	task,
 	project,
 	state,
+	outsideScope,
 	zoom,
 	centerX,
 	middle,
@@ -129,6 +131,7 @@ function Details({
 				</Button>
 			</header>
 			<div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 text-[13px] leading-5">
+				{outsideScope && <p className="text-xs text-you">{t("flow.outside")}</p>}
 				<h3 className="text-base font-semibold">{task.title}</h3>
 				<p className="text-xs text-ink-2 mt-1">
 					{[task.priority, ...task.assignee, milestone].filter(Boolean).join(" · ")}
