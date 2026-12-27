@@ -115,7 +115,11 @@ import {
 	getCanonicalStatus as resolveCanonicalStatus,
 	getValidStatuses as resolveValidStatuses,
 } from "../utils/status.ts";
-import { executeStatusCallback } from "../utils/status-callback.ts";
+import {
+	confirmWorkspaceCommand,
+	executeStatusCallback,
+	type StatusCallbackOptions,
+} from "../utils/status-callback.ts";
 import { buildDefinitionOfDoneItems, stringArraysEqual, validateDependencies } from "../utils/task-builders.ts";
 import { commentInputError } from "../utils/task-comment.ts";
 import {
@@ -166,6 +170,7 @@ import {
 } from "./duplicate-task-repair.ts";
 import { createLaneMilestoneResolver, laneKeyFromMilestone } from "./milestone-lanes.ts";
 import {
+	canonicalMilestoneId,
 	deletedMilestoneRemover,
 	milestoneKey,
 	requireMilestoneId,
@@ -1970,7 +1975,7 @@ export class Core {
 				rows = archived.filter((task) => this.taskRecordState(task) === state);
 			}
 			const resolveMilestoneLabel = filters?.milestone
-				? createMilestoneFilterValueResolver([...(await fs.listMilestones()), ...(await fs.listArchivedMilestones())])
+				? createMilestoneFilterValueResolver(await fs.listMilestones(), await fs.listArchivedMilestones())
 				: undefined;
 			if (fs !== this.fs || root !== fs.backlogDir) continue;
 			const filtered =
@@ -2915,7 +2920,15 @@ export class Core {
 		this.checkContentEdit(task, originalTask, edit.visible);
 		const oldStatus = statusBefore(originalTask, edit.visible, edit.input);
 		const newStatus = task.status ?? "";
-		const statusChanged = oldStatus !== newStatus;
+		let callback: StatusCallbackOptions | undefined;
+		if (oldStatus !== newStatus) {
+			const command = task.onStatusChange ?? (await this.fs.loadConfig())?.onStatusChange;
+			if (command) {
+				callback = { command, taskId: task.id, oldStatus, newStatus, taskTitle: task.title, cwd: this.fs.rootDir };
+				const move = edit.input?.workspaceMove;
+				if (move) confirmWorkspaceCommand(callback, move.confirmedHook);
+			}
+		}
 
 		if (recordFieldChanges(originalTask, task, edit?.visible, edit?.input)) {
 			task.updatedDate = formatUtcTimestamp();
@@ -2944,10 +2957,7 @@ export class Core {
 			}
 		}
 
-		// Fire status change callback if status changed
-		if (statusChanged) {
-			await this.executeStatusChangeCallback(task, oldStatus, newStatus);
-		}
+		if (callback) await this.executeStatusChangeCallback(callback);
 
 		return filePath;
 	}
@@ -3841,40 +3851,21 @@ export class Core {
 		}
 	}
 
-	/**
-	 * Execute the onStatusChange callback if configured.
-	 * Per-task callback takes precedence over global config.
-	 * Failures are logged but don't block the status change.
-	 */
-	private async executeStatusChangeCallback(task: Task, oldStatus: string, newStatus: string): Promise<void> {
-		const config = await this.fs.loadConfig();
-
-		// Per-task callback takes precedence over global config
-		const callbackCommand = task.onStatusChange ?? config?.onStatusChange;
-		if (!callbackCommand) {
-			return;
-		}
-
+	/** A callback failure never rolls back the saved status. */
+	private async executeStatusChangeCallback(callback: StatusCallbackOptions): Promise<void> {
 		try {
-			const result = await executeStatusCallback({
-				command: callbackCommand,
-				taskId: task.id,
-				oldStatus,
-				newStatus,
-				taskTitle: task.title,
-				cwd: this.fs.rootDir,
-			});
+			const result = await executeStatusCallback(callback);
 
 			if (!result.success) {
-				console.error(`Status change callback failed for ${task.id}: ${result.error ?? "Unknown error"}`);
+				console.error(`Status change callback failed for ${callback.taskId}: ${result.error ?? "Unknown error"}`);
 				if (result.output) {
 					console.error(`Callback output: ${result.output}`);
 				}
 			} else if (process.env.DEBUG && result.output) {
-				console.log(`Status change callback output for ${task.id}: ${result.output}`);
+				console.log(`Status change callback output for ${callback.taskId}: ${result.output}`);
 			}
 		} catch (error) {
-			console.error(`Failed to execute status change callback for ${task.id}:`, error);
+			console.error(`Failed to execute status change callback for ${callback.taskId}:`, error);
 		}
 	}
 
@@ -4002,12 +3993,13 @@ export class Core {
 	 */
 	private async resolveMilestoneAfterDrop(targetMilestone: string | null | undefined): Promise<MilestoneAfterDrop> {
 		if (targetMilestone === undefined) return (milestone) => milestone;
-		const laneMilestone = createLaneMilestoneResolver(
-			await this.fs.listMilestones(),
-			await this.fs.listArchivedMilestones(),
-		);
+		const active = await this.fs.listMilestones();
+		const archived = await this.fs.listArchivedMilestones();
+		const laneMilestone = createLaneMilestoneResolver(active, archived);
 		const laneKeyOf = (milestone: string | undefined) => laneKeyFromMilestone(laneMilestone(milestone));
-		const target = normalizeTargetMilestone(targetMilestone);
+		// Older lanes can carry a free-text name. A drop by ID must still point to exactly one file.
+		const name = normalizeTargetMilestone(targetMilestone);
+		const target = name && canonicalMilestoneId(name) ? requireMilestoneId(name, active, archived) : name;
 		return (milestone) => (laneKeyOf(milestone) === laneKeyOf(target) ? milestone : target);
 	}
 
@@ -4281,10 +4273,14 @@ export class Core {
 				);
 			});
 		} else {
-			// A task already in the target column is not moving, so it keeps its place and ordinal;
-			// only a named lane still applies to it. Everything else appends after the column as
-			// rendered.
-			const stayingIds = new Set(tasksToMove.filter((task) => task.status === targetStatus).map((task) => task.id));
+			// A single status edit keeps its ordinal. Cards dragged together into another lane
+			// arrive as a block even when they stay in the same status.
+			const inTargetLane = (task: Task): boolean => milestoneAfterDrop(task.milestone) === task.milestone;
+			const stayingIds = new Set(
+				tasksToMove
+					.filter((task) => task.status === targetStatus && (tasksToMove.length === 1 || inTargetLane(task)))
+					.map((task) => task.id),
+			);
 			const arriving = tasksToMove.filter((task) => !stayingIds.has(task.id));
 
 			if (arriving.length === 0) {
@@ -4303,8 +4299,6 @@ export class Core {
 				// scope regardless, because a named lane still has to be applied to them.
 				const sanitizeOrdinal = (task: Task): Task =>
 					task.ordinal === undefined || Number.isFinite(task.ordinal) ? task : { ...task, ordinal: undefined };
-				// A drop changes the milestone of every task from another lane, so a task that would keep its own is in this one.
-				const inTargetLane = (task: Task): boolean => milestoneAfterDrop(task.milestone) === task.milestone;
 				const columnTasks = sortByOrdinal(
 					store
 						.getTasks({ status: targetStatus })

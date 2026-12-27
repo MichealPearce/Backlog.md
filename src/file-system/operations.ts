@@ -2407,9 +2407,14 @@ export class FileSystem {
 	/** Every folder with documents, for `readStableDirectories`. The subfolders are included, because a change in one of
 	 * them does not change the folder above it. */
 	async documentFolders(): Promise<string[]> {
-		const active = await this.findDocumentFiles(this.docsDir, this.archiveDocsDir);
+		const active = await this.activeDocumentFolders();
 		const archived = await this.findDocumentFiles(this.archiveDocsDir, this.docsDir);
-		return [...active.folders, ...archived.folders];
+		return [...active, ...archived.folders];
+	}
+
+	/** Real paths, including empty folders that can receive their first document while the store is open. */
+	async activeDocumentFolders(): Promise<string[]> {
+		return (await this.findDocumentFiles(this.docsDir, this.archiveDocsDir)).folders;
 	}
 
 	/**
@@ -2657,12 +2662,13 @@ export class FileSystem {
 	}
 
 	private serializeMilestoneContent(milestone: Omit<Milestone, "description">): string {
-		const { id, title, dueDate, projectMilestones = [], rawContent } = milestone;
+		const { id, title, creationKey, dueDate, projectMilestones = [], rawContent } = milestone;
+		const keyLine = creationKey ? `creation_key: ${JSON.stringify(creationKey)}\n` : "";
 		const links = projectMilestones.map((reference) => `  - ${reference}\n`).join("");
 		return `---
 id: ${id}
 title: "${title.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"
-${dueDate ? `due_date: "${dueDate}"\n` : ""}${links ? `project_milestones:\n${links}` : ""}---
+${keyLine}${dueDate ? `due_date: "${dueDate}"\n` : ""}${links ? `project_milestones:\n${links}` : ""}---
 
 ${rawContent.trim()}
 `;
@@ -2834,6 +2840,7 @@ ${rawContent.trim()}
 	): Promise<Milestone> {
 		const content = this.serializeMilestoneContent({
 			id,
+			creationKey: randomUUID(),
 			title,
 			dueDate: normalizeDueDate(dueDate, "Due date"),
 			projectMilestones,

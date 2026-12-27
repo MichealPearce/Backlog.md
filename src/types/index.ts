@@ -245,6 +245,8 @@ export interface TaskCreateInput {
 }
 
 export interface TaskUpdateInput {
+	/** A move from the workspace overview needs consent before running a project command. */
+	workspaceMove?: { confirmedHook?: string };
 	author?: string;
 	force?: boolean;
 	takeOver?: string;
@@ -387,10 +389,12 @@ export interface Decision {
 
 export interface Milestone {
 	id: string;
+	/** Independent of the reusable number. Older milestone files have no key. */
+	creationKey?: string;
 	title: string;
 	dueDate?: string;
 	/**
-	 * Only for a milestone of a workspace: the project milestones it is linked to, such as `web::m-1`. Use the
+	 * Only for a milestone of a workspace: the project milestones it is linked to, such as `web::m-1#<creation_key>`. Use the
 	 * functions of src/core/milestone-links.ts to write and read these entries.
 	 */
 	projectMilestones?: string[];

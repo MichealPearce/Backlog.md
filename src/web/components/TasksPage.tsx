@@ -203,14 +203,11 @@ export default function TasksPage({
 	const [laneMode, changeLaneMode] = useLaneMode(layout);
 
 	const search = useTaskTextSearch(sourceTasks, filters.search, recordState, refreshVersion);
-	const allMilestones = useMemo(
-		() => [...milestoneEntities, ...archivedMilestones],
-		[milestoneEntities, archivedMilestones],
-	);
 	const visibleTasks = useMemo(() => {
-		const matches = applyTaskFilters(search.matches, { ...toTaskFilterOptions(filters, allMilestones), query: undefined });
+		const options = toTaskFilterOptions(filters, milestoneEntities, archivedMilestones);
+		const matches = applyTaskFilters(search.matches, { ...options, query: undefined });
 		return filters.ready ? matches.filter((task) => "isReady" in task && task.isReady === true) : matches;
-	}, [search.matches, filters, allMilestones]);
+	}, [search.matches, filters, milestoneEntities, archivedMilestones]);
 
 	const assignees = useMemo(() => collectAssignees(sourceTasks), [sourceTasks]);
 	const labels = useMemo(() => collectAvailableLabels(sourceTasks, availableLabels), [sourceTasks, availableLabels]);

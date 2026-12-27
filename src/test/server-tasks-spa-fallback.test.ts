@@ -304,6 +304,26 @@ describe("BacklogServer task SPA fallback", () => {
 		expect(createResponse.headers.get("content-type")).toContain("application/json");
 	});
 
+	it("refuses a board move to a missing milestone ID before changing the task", async () => {
+		const drop = { targetStatus: "Done", targetMilestone: "m-999", orderedTaskIds: [routedTask.id] };
+		for (const [route, ids] of [
+			["reorder", { taskId: routedTask.id }],
+			["move", { taskIds: [routedTask.id] }],
+		] as const) {
+			const response = await request(`/api/tasks/${route}`, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ ...drop, ...ids }),
+			});
+			expect(response.status).toBe(400);
+			expect(await response.text()).toContain("m-999");
+		}
+		const stored = await filesystem.loadTask(routedTask.id);
+		expect(stored?.status).toBe(routedTask.status);
+		expect(stored?.milestone).toBeUndefined();
+		expect(stored?.ordinal).toBeUndefined();
+	});
+
 	it("requires an explicit override before the browser can save or move an unfinished task as done", async () => {
 		const write = (route: string, body: object) =>
 			request(`/api/tasks${route}`, {
@@ -326,6 +346,32 @@ describe("BacklogServer task SPA fallback", () => {
 		expect((await filesystem.loadTask(routedTask.id))?.status).toBe(routedTask.status);
 		expect((await write(route, { status: "Done", force: true })).status).toBe(200);
 		expect((await filesystem.loadTask(routedTask.id))?.acceptanceCriteriaItems?.[0]?.checked).toBe(false);
+	});
+
+	it("confirms the current status command before a workspace drop writes the task", async () => {
+		const move = (confirmedHook?: string) =>
+			request(`/api/tasks/${routedTask.id}`, {
+				method: "PUT",
+				body: JSON.stringify({ status: "Done", workspaceMove: { confirmedHook } }),
+				headers: { "Content-Type": "application/json" },
+			});
+		const setHook = async (onStatusChange: string) => {
+			const stored = await filesystem.loadTask(routedTask.id);
+			if (!stored) throw new Error("Missing task");
+			await filesystem.saveTask({ ...stored, onStatusChange });
+		};
+		await setHook("echo first");
+		const first = await move();
+		expect(first.status).toBe(409);
+		const prompt = (await first.json()) as { code: string; revision: string };
+		expect(prompt.code).toBe("STATUS_COMMAND");
+		await setHook("echo changed");
+		const changed = await move(prompt.revision);
+		expect(changed.status).toBe(409);
+		expect((await filesystem.loadTask(routedTask.id))?.status).toBe(routedTask.status);
+		const { revision } = (await changed.json()) as { revision: string };
+		expect((await move(revision)).status).toBe(200);
+		expect((await filesystem.loadTask(routedTask.id))?.status).toBe("Done");
 	});
 
 	it("requires the holder's revision before a combined reassignment and rejects its reuse", async () => {

@@ -134,7 +134,7 @@ export interface MilestoneDeleteResponse extends VacatedIdCleanupReport {
 }
 
 export type TaskUpdateRequest = Omit<Partial<Task>, "milestone" | "dueDate"> &
-	Pick<TaskUpdateInput, "askQuestion" | "answerQuestion" | "takeOver" | "force"> & {
+	Pick<TaskUpdateInput, "askQuestion" | "answerQuestion" | "takeOver" | "force" | "workspaceMove"> & {
 		expectedRevision?: string;
 		milestone?: string | null;
 		dueDate?: string | null;
@@ -1141,6 +1141,12 @@ export class ApiClient {
 	async fetchWorkspaceMilestones(scopeId?: string): Promise<MilestoneRow[]> {
 		const query = scopeId ? `?${new URLSearchParams({ scope: scopeId })}` : "";
 		return this.fetchJson<MilestoneRow[]>(`/workspace/api/milestones${query}`);
+	}
+
+	/** The folders a milestone in this nested workspace can link to. */
+	async fetchMilestoneProjectPaths(scope: string): Promise<string[]> {
+		const query = new URLSearchParams({ scope, projects: "true" });
+		return this.fetchJson<string[]>(`/workspace/api/milestones?${query}`);
 	}
 
 	/** The rows of `backlog milestone list --archived` for the same workspace. */
