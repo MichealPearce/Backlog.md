@@ -413,6 +413,31 @@ describe("Tasks page layouts", () => {
 		expect(page.querySelectorAll(".flow-item")).toHaveLength(1);
 	});
 
+	it("keeps Flow focus through visibility changes unless the focused task is hidden", async () => {
+		const { page, card } = renderFlow([
+			createTask({ id: "task-1", title: "Prepare", status: "Done" }),
+			createTask({ id: "task-2", title: "Ship", dependencies: ["task-1"] }),
+		]);
+		await click(card("Ship")!);
+		await setSelectValue(select(page, "Depth"), "2");
+		await setSelectValue(select(page, "Direction"), "up");
+		await click(button(page, "View"));
+		for (const mode of ["Show", "Hide", "Dim"]) {
+			await click(button(page, mode));
+			expect(page.querySelector(".flow-inspection")?.getAttribute("data-flow-id")).toBe("task-2");
+			expect(search().get("depth")).toBe("2");
+			expect(search().get("direction")).toBe("up");
+			expect(!!card("Prepare")).toBe(mode !== "Hide");
+		}
+		await click(button(page, "View"));
+		await click(card("Prepare")!);
+		expect(search().get("focus")).toBe("task-1");
+		await click(button(page, "View"));
+		await click(button(page, "Hide"));
+		expect(page.querySelector(".flow-inspection")).toBeNull();
+		expect(window.location.search).toBe("?done=hide");
+	});
+
 	it("remembers display preferences across Flow visits without adding them to the link", async () => {
 		const { page } = renderFlow([
 			createTask({ id: "task-1", title: "Prepare" }),

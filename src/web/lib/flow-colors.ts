@@ -112,7 +112,7 @@ export function flowLegend(
 	for (const column of layout.columns) {
 		for (const card of column.cards) steps.set(card.id, column.step);
 	}
-	const cards = new Map(graph.visible.map((card) => [card.id, card]));
+	const cards = graph.visibleById;
 	const chain = mode === "chain" ? chainColors(graph) : undefined;
 	const labels = flowStatusLabels(t);
 	const family = { key: "family", label: t("stats.epicsProgress"), color: "var(--color-flow-purple)" };

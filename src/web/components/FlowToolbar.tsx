@@ -1,4 +1,4 @@
-import type { useFlowOptions } from "../hooks/useFlowOptions";
+import { flowGroups, type GraphChange, type useFlowOptions } from "../hooks/useFlowOptions";
 import { useI18n } from "../contexts/I18nContext";
 import type { useFlowNavigation } from "../hooks/useFlowNavigation";
 import { type flowStatusSegments, lineModes, type LineMode } from "../lib/flow-colors";
@@ -18,7 +18,7 @@ interface Props {
 	hasExternal: boolean;
 	actions: MenuAction[];
 	viewActions: MenuAction[];
-	resetView: () => void;
+	changeGraph: (change: GraphChange) => void;
 }
 
 export default function FlowToolbar({
@@ -30,7 +30,7 @@ export default function FlowToolbar({
 	hasExternal,
 	actions,
 	viewActions,
-	resetView,
+	changeGraph,
 }: Props) {
 	const { t } = useI18n();
 	const { focus, updateFocus, dismiss, previous, next } = navigation;
@@ -39,15 +39,11 @@ export default function FlowToolbar({
 	const setLineMode = (mode: LineMode) => update(focus ? { focusMode: mode } : { overviewMode: mode });
 	const choices: readonly LineMode[] = focus ? ["relationship", ...lineModes] : lineModes;
 	const mapped = layout.columns.length > 0;
-	const groups: [string, string][] = [
-		["none", t("common.none")],
-		["milestone", t("common.milestone")],
-		["assignee", t("common.assignee")],
-		["label", t("common.labels")],
-		["priority", t("common.priority")],
-		["parent", t("common.parent")],
-	];
-	const groupLabel = groups.find(([key]) => key === group)?.[1];
+	const groups = flowGroups.map((value) => ({
+		value,
+		label: t(value === "label" ? "common.labels" : `common.${value}`),
+	}));
+	const groupLabel = groups.find((choice) => choice.value === group)?.label;
 	function historyButton(visit: (() => void) | undefined, label: string, arrow: string) {
 		if (!mapped || !visit) return null;
 		return (
@@ -71,11 +67,6 @@ export default function FlowToolbar({
 				{pressed && <span aria-hidden>✓</span>}
 			</button>
 		);
-	}
-	function changeScope(scope: DependencyScope) {
-		if (scope === options.scope) return;
-		options.changeGraph({ scope });
-		resetView();
 	}
 	const screenLabel = t(fullscreen ? "flow.exitFullscreen" : "flow.fullscreen");
 	return (
@@ -126,11 +117,8 @@ export default function FlowToolbar({
 						showCaret
 						title={t("flow.group") + " · " + groupLabel}
 						value={group}
-						choices={groups.map(([value, label]) => ({ value, label }))}
-						onChange={(value) => {
-							options.changeGraph({ group: value });
-							resetView();
-						}}
+						choices={groups}
+						onChange={(group) => changeGraph({ group })}
 					>
 						<span className="flow-filter-name">{t("flow.group")}</span>
 						<span className="truncate text-ink-3">{groupLabel}</span>
@@ -143,7 +131,7 @@ export default function FlowToolbar({
 					<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.scope")}>
 						<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.scope")}</div>
 						{dependencyScopes.map((scope) =>
-							viewOption(t(`flow.scope.${scope}`), scope === options.scope, () => changeScope(scope), scope),
+							viewOption(t(`flow.scope.${scope}`), scope === options.scope, () => changeGraph({ scope }), scope),
 						)}
 					</div>
 				)}
@@ -163,10 +151,7 @@ export default function FlowToolbar({
 							label={t("stats.completed")}
 							value={done}
 							options={(["hide", "show", "dim"] as const).map((value) => ({ value, label: t(`flow.${value}`) }))}
-							onChange={(value) => {
-								options.changeGraph({ done: value });
-								resetView();
-							}}
+							onChange={(done) => changeGraph({ done })}
 						/>
 					</div>
 				)}

@@ -117,7 +117,7 @@ export default function TaskFlowView({
 		available.find((c) => c.id === current) ?? available.find((c) => c.id === recommendedId) ?? available[0];
 	const traceId = hover ?? selected?.id ?? "";
 	const path = useMemo(
-		() => (scene ? new Set(scene.layout.positions.keys()) : graph.path(traceId).ids),
+		() => scene?.layout.positions ?? graph.path(traceId).levels,
 		[scene, graph, traceId],
 	);
 	const direct = new Set(scene?.children);
@@ -149,7 +149,7 @@ export default function TaskFlowView({
 			centered.current = "";
 			return;
 		}
-		const key = [focus.id, focus.depth, focus.direction, obstacle?.id === focus.id].join(":");
+		const key = [focus.id, focus.depth, focus.direction, done === "hide", obstacle?.id === focus.id].join(":");
 		if (centered.current === key) return;
 		centered.current = key;
 		frameFocus(false);
@@ -388,7 +388,13 @@ export default function TaskFlowView({
 				hasExternal={hasExternal}
 				actions={actions}
 				viewActions={viewActions}
-				resetView={resetView}
+				changeGraph={(change) => {
+					if (change.scope === options.scope) return;
+					const hideFocus = change.done === "hide" && inspected?.state === "done";
+					const target = hideFocus ? undefined : focus;
+					options.changeGraph(change, target);
+					if (!target) resetView();
+				}}
 			/>
 			<div className="flow-stage">
 				<div className="flow-scroll" tabIndex={inspected || fullscreen ? -1 : undefined} ref={viewport} {...camera.pan}>

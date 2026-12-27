@@ -16,7 +16,7 @@ interface Props {
 	layout: FlowLayout;
 	headers: HeaderOptions;
 	zoom: number;
-	path: Set<string>;
+	path: ReadonlyMap<string, unknown>;
 	scene?: ReturnType<typeof layoutFocus>;
 	children?: ReactNode;
 	tracing: boolean;

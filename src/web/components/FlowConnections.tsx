@@ -17,11 +17,29 @@ interface Props {
 	hovered: BusLink[];
 	onHover: (links: BusLink[]) => void;
 	links: BusLink[];
-	path: Set<string>;
-
+	path: ReadonlyMap<string, unknown>;
 	zoom: number;
 	tracing: boolean;
 	onInspect: (links: BusLink[], event: React.MouseEvent<SVGPathElement>) => void;
+}
+
+function routePaint(legend: FlowLegend, active: BusLink[], filtering: boolean, hovered: boolean) {
+	const selected = new Set(active);
+	function tone(link: BusLink) {
+		if (legend.mode === "default" && !filtering && selected.has(link)) return "var(--color-accent-strong)";
+		return legend.group(link).color;
+	}
+	function stroke(link: BusLink, part: "route" | "crossing") {
+		const width = hovered && part === "route" ? 2.5 : 2;
+		const idle = part === "route" ? 1 : 0.72;
+		const highlighted = selected.has(link);
+		return {
+			stroke: tone(link),
+			strokeWidth: highlighted ? width : 1.5,
+			opacity: highlighted ? 1 : filtering ? 0.12 : active.length ? 0.25 : idle,
+		};
+	}
+	return { selected, tone, stroke };
 }
 
 function FlowMarkers({
@@ -31,20 +49,16 @@ function FlowMarkers({
 	links,
 	active,
 	zoom,
-	tone,
+	paint: { selected, tone, stroke },
 	animate,
 	onHover,
 	onInspect,
-}: Pick<Props, "bounds" | "onHover" | "onInspect"> & {
+}: Pick<Props, "bounds" | "onHover" | "onInspect" | "filtering" | "links" | "zoom"> & {
 	priority: (link: BusLink) => number;
-	filtering: boolean;
-	links: BusLink[];
 	active: BusLink[];
-	zoom: number;
-	tone: (link: BusLink) => string;
+	paint: ReturnType<typeof routePaint>;
 	animate: boolean;
 }) {
-	const selected = new Set(active);
 	function visibleRoute(routes: Set<BusLink>) {
 		let best: BusLink | undefined;
 		for (const route of routes) {
@@ -85,19 +99,9 @@ function FlowMarkers({
 					return (
 						<g className="flow-crossing" key={`cross-${x}-${y}`} transform={`translate(${x} ${y})`}>
 							<path d={`M${-radius} 0H${radius}`} stroke="var(--color-paper)" strokeWidth="3" strokeLinecap="butt" />
-							<path
-								d="M0 -1.5V1.5"
-								stroke={tone(bottom)}
-								strokeWidth={selected.has(bottom) ? 2 : 1.5}
-								opacity={selected.has(bottom) ? 1 : filtering ? 0.12 : active.length ? 0.25 : 0.72}
-							/>
+							<path d="M0 -1.5V1.5" {...stroke(bottom, "crossing")} />
 							<path d={bridge} stroke="var(--color-paper)" strokeWidth="4.5" strokeLinecap="butt" />
-							<path
-								d={bridge}
-								stroke={tone(top)}
-								strokeWidth={selected.has(top) ? 2 : 1.5}
-								opacity={selected.has(top) ? 1 : filtering ? 0.12 : active.length ? 0.25 : 0.72}
-							/>
+							<path d={bridge} {...stroke(top, "crossing")} />
 							{hit(`M0 ${-radius}V${radius}`, down)}
 							{hit(bridge, across)}
 						</g>
@@ -129,7 +133,6 @@ export default function FlowConnections({
 	routes,
 	links,
 	path,
-
 	zoom,
 	tracing,
 	onInspect,
@@ -142,32 +145,25 @@ export default function FlowConnections({
 			: tracing
 				? routes.filter((link) => path.has(link.from) && path.has(link.to))
 				: [];
-	const highlight = new Set(active);
+	const paint = routePaint(legend, active, filtering, hovered.length > 0);
 	const { priority } = legend;
 	const painted = useMemo(() => links.toSorted((a, b) => priority(a) - priority(b)), [links, priority]);
 	const trace = filtering || hovered.length > 0 || (active.length > 0 && active.length < routes.length);
-	function tone(link: BusLink) {
-		if (legend.mode === "default" && !filtering && highlight.has(link)) return "var(--color-accent-strong)";
-		return legend.group(link).color;
-	}
 	function draw(link: BusLink) {
-		const selected = highlight.has(link);
 		return (
 			<path
 				key={link.from + ":" + link.to}
 				data-from={link.from}
 				data-to={link.to}
 				d={link.line}
-				stroke={tone(link)}
-				strokeWidth={selected ? (hovered.length ? 2.5 : 2) : 1.5}
-				opacity={selected ? 1 : filtering ? 0.12 : active.length ? 0.25 : 1}
+				{...paint.stroke(link, "route")}
 			/>
 		);
 	}
 	return (
 		<svg aria-hidden="true" className="flow-lines" onMouseLeave={() => onHover([])}>
-			{painted.map((link) => (trace && highlight.has(link) ? null : draw(link)))}
-			{trace && painted.filter((link) => highlight.has(link)).map(draw)}
+			{painted.map((link) => (trace && paint.selected.has(link) ? null : draw(link)))}
+			{trace && painted.filter((link) => paint.selected.has(link)).map(draw)}
 			{links.map((link) => {
 				function hits(event: React.MouseEvent<SVGPathElement>) {
 					const rect = event.currentTarget.ownerSVGElement?.getBoundingClientRect();
@@ -204,7 +200,7 @@ export default function FlowConnections({
 				links={routes}
 				active={active}
 				zoom={zoom}
-				tone={tone}
+				paint={paint}
 				animate={trace}
 			/>
 		</svg>

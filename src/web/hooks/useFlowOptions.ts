@@ -12,7 +12,10 @@ const defaults = {
 	overviewMode: "default" as LineMode,
 	focusMode: "relationship" as LineMode,
 };
+export const flowGroups = ["none", "milestone", "assignee", "label", "priority", "parent"] as const;
 const graphDefaults = { group: "none", scope: "filtered" as DependencyScope, done: "dim" };
+
+export type GraphChange = Partial<typeof graphDefaults>;
 
 function readDisplay() {
 	try {
@@ -36,9 +39,7 @@ export function useFlowOptions(project?: string) {
 	// All tasks can show several independent maps on the same page.
 	const prefix = project === undefined ? "" : `flow.${project}.`;
 	const get = (key: string) => params.get(prefix + key);
-	const group =
-		["milestone", "assignee", "label", "priority", "parent"].find((value) => value === get("group")) ??
-		graphDefaults.group;
+	const group = flowGroups.find((value) => value === get("group")) ?? graphDefaults.group;
 	const scope = dependencyScopes.find((value) => value === get("scope")) ?? graphDefaults.scope;
 	const done = ["show", "hide"].find((value) => value === get("done")) ?? graphDefaults.done;
 	const id = get("focus");
@@ -90,7 +91,7 @@ export function useFlowOptions(project?: string) {
 		setFullscreen,
 		...display,
 		update: (change: Partial<typeof defaults>) => saveDisplay({ ...display, ...change }),
-		changeGraph: (change: Partial<typeof graphDefaults>) => write({ group, scope, done, ...change }),
+		changeGraph: (change: GraphChange, target?: Focus) => write({ group, scope, done, ...change }, target),
 		setFocus: (target?: Focus) => write({ group, scope, done }, target),
 		reset() {
 			write(graphDefaults);

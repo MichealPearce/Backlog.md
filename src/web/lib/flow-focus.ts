@@ -9,7 +9,7 @@ const sideWidth = CARD_WIDTH + 64;
 // The central column is a family tree. Only actual dependency edges enter the bus.
 export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number, expanded?: ExpandedCard) {
 	const { id } = focus;
-	const records = new Map(graph.visible.map((card) => [card.id, card]));
+	const records = graph.visibleById;
 	const task = records.get(id)?.task;
 	const parent = task && graph.hierarchy.parentOf(task);
 	const children = graph.children.get(id) ?? [];
@@ -22,7 +22,8 @@ export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number
 		return card ? [card] : [];
 	});
 	const childRanks = rankCards(childCards, graph);
-	const steps = [...new Set(childRanks.values())].sort((a, b) => a - b);
+	const siblings = Map.groupBy(childCards, (card) => childRanks.get(card.id) ?? 0);
+	const steps = [...siblings].sort(([a], [b]) => a - b);
 	const childWidth = steps.length * sideWidth;
 	const first = Math.min(...levels.values());
 	const last = Math.max(...levels.values());
@@ -60,10 +61,10 @@ export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number
 	width = Math.max(width, centerX + childWidth / 2);
 	// A single child column fits under the focus. Wider trees clear both side columns.
 	const childTop = middle + (steps.length > 1 ? Math.max(half, spread) + 56 : half + 44);
-	const childColumns = steps.map((step, index) => ({
+	const childColumns = steps.map(([, cards], index) => ({
 		x: centerX - childWidth / 2 + index * sideWidth,
 		width: sideWidth,
-		cards: childCards.filter((card) => childRanks.get(card.id) === step),
+		cards,
 	}));
 	const rows = Math.max(0, ...childColumns.map((col) => col.cards.length));
 	const childBottom = childTop + rows * row - 24;

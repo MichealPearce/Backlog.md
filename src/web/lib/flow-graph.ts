@@ -148,9 +148,11 @@ export function flowGraph(cards: FlowCard[], folded: Set<string>, hidden?: Reado
 			dependents.get(from)?.add(to);
 		}
 	}
+	const visible = cards.filter((card) => !owner.has(card.id));
 	return {
 		hierarchy,
-		visible: cards.filter((card) => !owner.has(card.id)),
+		visible,
+		visibleById: new Map(visible.map((card) => [card.id, card])),
 		owner,
 		rootOf,
 		children,
@@ -165,7 +167,6 @@ export function flowGraph(cards: FlowCard[], folded: Set<string>, hidden?: Reado
 			for (const [key, distance] of up.visited) levels.set(key, -distance);
 			return {
 				levels,
-				ids: new Set(levels.keys()),
 				// An edge is in scope only if the walk followed it from the selected task.
 				includesLink: ({ from, to }: { from: string; to: string }) => up.expanded.has(to) || down.expanded.has(from),
 			};
