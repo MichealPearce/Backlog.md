@@ -9,6 +9,7 @@ import TaskLink from "./TaskLink";
 interface Props {
 	card: FlowCard;
 	graph: FlowGraph;
+	horizontal?: (key: string, ids?: Set<string>) => Set<string> | undefined;
 	records: Map<string, FlowCard>;
 	relationship?: "parent" | "child" | "nested";
 	concealed: boolean;
@@ -30,6 +31,7 @@ interface Props {
 export default function FlowTaskCard({
 	card,
 	graph,
+	horizontal,
 	records,
 	concealed,
 	relationship,
@@ -53,7 +55,8 @@ export default function FlowTaskCard({
 	const kids = graph.children.get(id) ?? [];
 	const doneCount = kids.filter((key) => records.get(key)?.state === "done").length;
 	function port(side: "left" | "right") {
-		const ids = side === "left" ? graph.parents.get(id) : graph.dependents.get(id);
+		const all = side === "left" ? graph.parents.get(id) : graph.dependents.get(id);
+		const ids = horizontal ? horizontal(id, all) : all;
 		if (!ids?.size) return null;
 		const name = t(side === "left" ? "common.dependencies" : "taskDetails.dependents");
 		return (

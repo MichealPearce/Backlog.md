@@ -109,7 +109,7 @@ export default function TaskFlowView({
 	const layout = scene?.layout ?? overview;
 	const lineMode = scene ? focusMode : overviewMode;
 	const choices: readonly LineMode[] = scene ? ["relationship", ...lineModes] : lineModes;
-	const relatives = scene ? scene.children.length + Number(!!scene.parent) : 0;
+	const relatives = scene ? scene.children.length + Number(!!scene.parent) - scene.linked.size : 0;
 	const legend = useMemo(
 		() => flowLegend(lineMode, graph, layout, milestones, t, relatives),
 		[lineMode, graph, layout, milestones, t, relatives],
@@ -302,6 +302,7 @@ export default function TaskFlowView({
 			<FlowTaskCard
 				key={card.id}
 				card={card}
+				horizontal={scene?.horizontal}
 				relationship={
 					card.id === scene?.parent
 						? "parent"
@@ -661,8 +662,8 @@ export default function TaskFlowView({
 									milestone={
 										milestones.find((m) => m.id === inspected.task?.milestone)?.title ?? inspected.task.milestone
 									}
-									parents={graph.parents.get(inspected.id)}
-									dependents={graph.dependents.get(inspected.id)}
+									parents={scene.horizontal(inspected.id, graph.parents.get(inspected.id))}
+									dependents={scene.horizontal(inspected.id, graph.dependents.get(inspected.id))}
 									dateFormat={dateFormat}
 									hasSubtasks={direct.size > 0}
 									onInspect={inspect}

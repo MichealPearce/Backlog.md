@@ -24,7 +24,7 @@ export interface BusLink extends Edge {
 
 // Trim straight runs at their rounded corners. The same runs drive the
 // direction indicators and hit testing, including where several links overlap.
-function rounded(points: Point[]) {
+export function rounded(points: Point[]) {
 	const segments: Segment[] = [];
 	let start = points[0] ?? { x: 0, y: 0 };
 	let line = `M${start.x} ${start.y}`;

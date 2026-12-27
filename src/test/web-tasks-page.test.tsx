@@ -423,6 +423,30 @@ describe("Tasks page layouts", () => {
 		expect(routes()).toEqual(all);
 	});
 
+	it("shares a vertical branch with a blocking child from either focus direction", async () => {
+		const tasks = [
+			createTask({ id: "TASK-1", title: "Breakfast", dependencies: ["TASK-2", "TASK-3", "TASK-4"] }),
+			createTask({ id: "TASK-2", title: "Seat", parentTaskId: "TASK-1" }),
+			createTask({ id: "TASK-3", title: "Eat", parentTaskId: "TASK-1" }),
+			createTask({ id: "TASK-4", title: "Kitchen" }),
+		];
+		const page = renderPage("/flow", {
+			tasks: withReadiness(tasks, { tasks, archivedTasks: [], statuses: STATUSES }),
+		});
+		const route = (id: string) => page.querySelector(`[data-from="${id}"][data-to="TASK-1"]`)?.getAttribute("d");
+		await click(page.querySelector('a[aria-label$=": Breakfast"]')!);
+		expect(page.querySelector(".flow-family-links")).toBeNull();
+		expect(page.querySelector(".flow-inspection .flow-port")?.textContent).toBe("1");
+		expect(page.querySelectorAll(".flow-hit")).toHaveLength(3);
+		const straight = route("TASK-2")?.match(/^M([\d.]+) ([\d.]+)L\1 ([\d.]+)/);
+		expect(Number(straight?.[2])).toBeGreaterThan(Number(straight?.[3]));
+		expect(route("TASK-3")).toContain(`L${straight?.[1]} ${straight?.[3]}M`);
+		await click(page.querySelector('a[aria-label$=": Seat"]')!);
+		expect(page.querySelector(".flow-stem")).toBeNull();
+		expect(page.querySelector(".flow-inspection .flow-port")).toBeNull();
+		expect(route("TASK-2")).toMatch(/^M([\d.]+) [\d.]+L\1 [\d.]+M/);
+	});
+
 	it("shows a sibling dependency in focus even when neither child depends on the parent", async () => {
 		const tasks = [
 			createTask({ id: "TASK-1", title: "Calculate prices" }),

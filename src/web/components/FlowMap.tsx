@@ -35,11 +35,15 @@ function StatusRing({ cards }: { cards: FlowCard[] }) {
 function FocusGuides({ scene, width }: { scene: ReturnType<typeof layoutFocus>; width: number }) {
 	const { t } = useI18n();
 	const { layout, centerX, middle, half, children, parent } = scene;
-	const { childTop, childColumns } = scene;
+	const { childTop, childColumns, linked } = scene;
+	const parentLink = parent && linked.has(parent);
+	const childLink = children.some((id) => linked.has(id));
 	const base = middle + half;
-	const fork = childColumns.length > 1 ? childTop - 18 : childTop;
+	const fork = childColumns.length > 1 || childLink ? scene.fork : childTop;
 	const parentTop = parent && layout.positions.get(parent)?.y;
-	const familyAxis = { left: centerX - CARD_WIDTH / 2, width: CARD_WIDTH };
+	const familyAxis = (combined: boolean) => combined
+		? { left: centerX + 10, width: "max-content" }
+		: { left: centerX - CARD_WIDTH / 2, width: CARD_WIDTH };
 	const labelY = (base + fork) / 2;
 	return (
 		<>
@@ -74,28 +78,37 @@ function FocusGuides({ scene, width }: { scene: ReturnType<typeof layoutFocus>; 
 			})}
 			{typeof parentTop === "number" && (
 				<>
-					<div className="flow-axis" style={{ ...familyAxis, top: middle - half - 25, height: 18 }}>
+					<div className="flow-axis" style={{ ...familyAxis(!!parentLink), top: middle - half - 25, height: 18 }}>
 						{t("common.parent")}
 					</div>
-					<div className="flow-stem" style={{ left: centerX, top: parentTop + CARD_HEIGHT, height: 5 }} />
-					<div className="flow-stem" style={{ left: centerX, top: middle - half - 5, height: 5 }} />
+					{!parentLink && (
+						<>
+							<div className="flow-stem" style={{ left: centerX, top: parentTop + CARD_HEIGHT, height: 5 }} />
+							<div className="flow-stem" style={{ left: centerX, top: middle - half - 5, height: 5 }} />
+						</>
+					)}
 				</>
 			)}
 			{children.length > 0 && (
-				<div className="flow-axis" style={{ ...familyAxis, top: labelY - 9, height: 18 }}>
+				<div className="flow-axis" style={{ ...familyAxis(childLink), top: labelY - 9, height: 18 }}>
 					{t("taskDetails.subtasks")} <span>{children.length}</span>
 				</div>
 			)}
-			{children.length > 0 && childTop > base && (
+			{children.some((id) => !linked.has(id)) && childTop > base && (
 				<svg className="flow-family-links" aria-hidden="true" width={layout.width} height={layout.height}>
-					<path d={`M${centerX} ${base} V${labelY - 11} M${centerX} ${labelY + 11} V${fork}`} />
+					{!childLink && <path d={`M${centerX} ${base} V${labelY - 11} M${centerX} ${labelY + 11} V${fork}`} />}
 					{childColumns.map((column) => {
 						const x = column.x + column.width / 2;
 						const bend = Math.sign(x - centerX) * 7;
-						let d = bend ? `M${centerX} ${fork} H${x - bend} Q${x} ${fork} ${x} ${fork + 7}` : `M${x} ${fork}`;
+						let d = "";
+						if (!linked.has(column.cards[0]?.id ?? "")) {
+							d = bend ? `M${centerX} ${fork} H${x - bend} Q${x} ${fork} ${x} ${fork + 7}` : `M${x} ${fork}`;
+						}
 						for (const card of column.cards) {
 							const position = layout.positions.get(card.id);
-							if (position) d += ` V${position.y} M${x} ${position.y + CARD_HEIGHT}`;
+							if (!position) continue;
+							if (!linked.has(card.id)) d += ` V${position.y}`;
+							d += ` M${x} ${position.y + CARD_HEIGHT}`;
 						}
 						return <path key={x} d={d} />;
 					})}

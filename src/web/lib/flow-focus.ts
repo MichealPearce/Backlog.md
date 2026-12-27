@@ -1,6 +1,6 @@
 import type { FlowGraph, Focus } from "./flow-graph";
 import { type FlowLayout, rankCards } from "./flow-layout";
-import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard, type Point, routeBus } from "./flow-routing";
+import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard, type Point, rounded, routeBus } from "./flow-routing";
 
 const row = CARD_HEIGHT + 24;
 const centerWidth = 296;
@@ -96,13 +96,34 @@ export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number
 			}
 		}
 	}
+	// A dependency within the family uses its hierarchy branch instead of a return bus.
+	const linked = new Set<string>();
+	const fork = childTop - 18;
+	const familyLinks = [];
+	const sideEdges: typeof edges = [];
+	for (const edge of edges) {
+		const other = edge.from === id ? edge.to : edge.to === id ? edge.from : undefined;
+		const position = other && positions.get(other);
+		if (!other || !position || (other !== parent?.id && !childRanks.has(other))) {
+			sideEdges.push(edge);
+			continue;
+		}
+		linked.add(other);
+		const above = other === parent?.id;
+		const stacked = !above && childColumns[childRanks.get(other) ?? 0]?.cards[0]?.id !== other;
+		const start = { x: centerX, y: middle + (above ? -half : half) };
+		const end = { x: position.x + CARD_WIDTH / 2, y: position.y + (above ? CARD_HEIGHT : 0) };
+		const route = familyRoute(start, end, fork, stacked, edge.to === id);
+		familyLinks.push({ ...edge, ...route, returning: false });
+	}
 	const layout: FlowLayout = {
 		positions,
 		columns,
 		width,
 		height,
 		links: [
-			...routeBus(edges, positions, columns, rank, 24, expanded),
+			...familyLinks,
+			...routeBus(sideEdges, positions, columns, rank, 24, expanded),
 			...routeBus(childEdges, positions, childColumns, childRanks, 24),
 		],
 		chain: new Set(),
@@ -116,9 +137,33 @@ export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number
 		half,
 		cardWidth: expanded?.width ?? CARD_WIDTH,
 		centerX,
+		linked,
+		horizontal(key: string, ids?: Set<string>) {
+			if (!ids || !linked.size) return ids;
+			if (key === id) return new Set([...ids].filter((other) => !linked.has(other)));
+			if (linked.has(key) && ids.has(id)) return new Set([...ids].filter((other) => other !== id));
+			return ids;
+		},
+		fork,
 		childTop,
 		childColumns,
 		parent: parent?.id,
 		children,
 	};
+}
+
+// A lower sibling reaches the shared fork through the gutter beside the cards above it.
+function familyRoute(start: Point, end: Point, fork: number, stacked: boolean, reverse: boolean) {
+	const points = [start];
+	const track = stacked ? end.x - sideWidth / 2 : end.x;
+	if (track !== start.x) points.push({ x: start.x, y: fork }, { x: track, y: fork });
+	if (stacked) points.push({ x: track, y: end.y - 12 }, { x: end.x, y: end.y - 12 });
+	points.push(end);
+	if (reverse) points.reverse();
+	// Even the shortest hierarchy gap needs a direction cue.
+	const target = reverse ? start : end;
+	const sign = Math.sign(end.y - start.y) * (reverse ? -1 : 1);
+	const arrow = `M${target.x - 4} ${target.y - sign * 9}l4 ${sign * 5} 4 ${-sign * 5}`;
+	const { line, segments } = rounded(points);
+	return { points, segments, line: line + arrow };
 }
