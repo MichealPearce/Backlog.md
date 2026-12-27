@@ -249,12 +249,10 @@ function* directionalSpans(
 			if (owners.some((run) => run.end > run.start !== forward)) continue;
 			const start = forward ? low : high;
 			const end = forward ? high : low;
-			const destination =
-				!span.vertical &&
-				owners.some((run) => {
-					const port = run.link.points.at(-1);
-					return port?.x === end && port.y === fixed;
-				});
+			const destination = owners.some((run) => {
+				const port = run.link.points.at(-1);
+				return span.vertical ? port?.y === end && port.x === fixed : port?.x === end && port.y === fixed;
+			});
 			// A run joining or leaving a continuing track is a branch, unlike a plain crossing.
 			const junction =
 				track.some((run) => run.start === start || run.end === start) &&
@@ -295,6 +293,19 @@ function placeArrows(
 	const size = arrowScale(zoom);
 	const sign = Math.sign(end - start);
 	const length = Math.abs(end - start) * zoom;
+	// Short family stems have no side port. Give them one cue, even when tracing.
+	if (vertical && destination && length < 95 * size) {
+		const inset = Math.min(length / 2, 9 * size);
+		candidates.push({
+			x: fixed,
+			y: end - (sign * inset) / zoom,
+			angle: sign * 90,
+			link: span.paintLink,
+			opacity: fade((zoom - 0.28) / 0.24),
+			priority: 3,
+		});
+		return;
+	}
 	// Award a shared location to a receiving port first, then a return or branch.
 	const priority = destination ? 3 : link.returning ? 2 : Number(junction);
 	// Include the port radius, arrow outline and room for trace motion.

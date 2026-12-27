@@ -160,10 +160,5 @@ function familyRoute(start: Point, end: Point, fork: number, stacked: boolean, r
 	if (stacked) points.push({ x: track, y: end.y - 12 }, { x: end.x, y: end.y - 12 });
 	points.push(end);
 	if (reverse) points.reverse();
-	// Even the shortest hierarchy gap needs a direction cue.
-	const target = reverse ? start : end;
-	const sign = Math.sign(end.y - start.y) * (reverse ? -1 : 1);
-	const arrow = `M${target.x - 4} ${target.y - sign * 9}l4 ${sign * 5} 4 ${-sign * 5}`;
-	const { line, segments } = rounded(points);
-	return { points, segments, line: line + arrow };
+	return { points, ...rounded(points) };
 }
