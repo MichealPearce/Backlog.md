@@ -6,6 +6,18 @@ export interface CameraPosition {
 	top: number;
 }
 
+export function observeFlowViewport(view: Element, measure: () => void, content?: Element) {
+	measure();
+	const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : undefined;
+	observer?.observe(view);
+	if (content) observer?.observe(content);
+	view.addEventListener("scroll", measure);
+	return () => {
+		view.removeEventListener("scroll", measure);
+		observer?.disconnect();
+	};
+}
+
 export function useFlowCamera() {
 	const viewport = useRef<HTMLDivElement>(null);
 	const [frame, setFrame] = useState<{ zoom: number; scroll?: (view: HTMLDivElement) => void }>({ zoom: 1 });

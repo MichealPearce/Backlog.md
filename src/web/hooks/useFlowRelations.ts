@@ -1,4 +1,5 @@
 import { type MouseEvent, useLayoutEffect, useRef, useState } from "react";
+import { observeFlowViewport } from "./useFlowCamera";
 
 interface Relations {
 	title: string;
@@ -71,15 +72,7 @@ export function useFlowRelations() {
 			}
 			menu.style.top = `${Math.max(minY, Math.min(top, maxY - menu.offsetHeight))}px`;
 		};
-		place();
-		view.addEventListener("scroll", place);
-		const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : undefined;
-		observer?.observe(view);
-		observer?.observe(menu);
-		return () => {
-			view.removeEventListener("scroll", place);
-			observer?.disconnect();
-		};
+		return observeFlowViewport(view, place, menu);
 	});
 	return { relations, setRelations, popup, inspect };
 }

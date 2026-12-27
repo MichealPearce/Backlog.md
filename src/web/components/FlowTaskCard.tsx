@@ -9,7 +9,7 @@ import TaskLink from "./TaskLink";
 interface Props {
 	card: FlowCard;
 	graph: FlowGraph;
-	horizontal?: (key: string, ids?: Set<string>) => Set<string> | undefined;
+	ports: ReactNode;
 	records: Map<string, FlowCard>;
 	relationship?: "parent" | "child" | "nested";
 	concealed: boolean;
@@ -20,7 +20,6 @@ interface Props {
 	completed: string;
 	expanded: boolean;
 	indicators: ReactNode;
-	onHover: (id?: string) => void;
 	onInspect: (title: string, ids: Iterable<string>, event: React.MouseEvent) => void;
 	onSelect: () => void;
 	project?: string;
@@ -31,7 +30,7 @@ interface Props {
 export default function FlowTaskCard({
 	card,
 	graph,
-	horizontal,
+	ports,
 	records,
 	concealed,
 	relationship,
@@ -42,7 +41,6 @@ export default function FlowTaskCard({
 	completed,
 	expanded,
 	indicators,
-	onHover,
 	onInspect,
 	onSelect,
 	project,
@@ -54,26 +52,6 @@ export default function FlowTaskCard({
 	const { id, node, task, state } = card;
 	const kids = graph.children.get(id) ?? [];
 	const doneCount = kids.filter((key) => records.get(key)?.state === "done").length;
-	function port(side: "left" | "right") {
-		const all = side === "left" ? graph.parents.get(id) : graph.dependents.get(id);
-		const ids = horizontal ? horizontal(id, all) : all;
-		if (!ids?.size) return null;
-		const name = t(side === "left" ? "common.dependencies" : "taskDetails.dependents");
-		return (
-			<button
-				type="button"
-				className="flow-port focus-ring"
-				data-side={side}
-				title={name + " · " + [...ids].join(", ")}
-				aria-label={name + " · " + id}
-				onMouseEnter={() => onHover(id)}
-				onMouseLeave={() => onHover(undefined)}
-				onClick={(event) => onInspect(name, ids, event)}
-			>
-				{ids.size}
-			</button>
-		);
-	}
 	const label = state === "ready" ? t("tasks.ready") : state === "waiting" ? t("flow.waiting") : task?.status;
 
 	const parent = relationship && task && graph.hierarchy.parentOf(task);
@@ -137,8 +115,7 @@ export default function FlowTaskCard({
 					{title}
 				</span>
 			)}
-			{mapped && port("left")}
-			{mapped && port("right")}
+			{ports}
 			{relationship !== "parent" && !!kids.length && (
 				<div className="flow-branch">
 					<button

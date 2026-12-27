@@ -304,6 +304,7 @@ it("moves a card on the shared board only to the columns of its own project", as
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const { pathname } = new URL(String(input), "http://localhost");
 		if (pathname === "/api/workspace") return Response.json({ mode: "workspace", projects: children });
+		if (pathname === "/workspace/api/milestones") return Response.json([]);
 		if (init?.method === "POST") {
 			requests.push([pathname]);
 			return new Response(null, { status: 204 });

@@ -140,17 +140,25 @@ export function sharedLinks(links: BusLink[], point: Point, tolerance: number, p
 	);
 }
 
-// An intersection can carry two through routes AND a rounded turn.
-// Only bridge uninterrupted crossings, regardless of which route is hovered.
-export function busCrossings(links: BusLink[], view: ArrowViewport) {
-	const turns = new Set<string>();
+function visibleRuns(links: BusLink[], view?: ArrowViewport, pad = 0) {
 	const horizontal: Run[] = [];
 	const vertical: Run[] = [];
 	for (const link of links) {
-		for (const point of link.points.slice(1, -1)) turns.add(`${point.x}:${point.y}`);
 		for (const run of link.segments) {
-			if (nearView(run, view, 0)) (run.vertical ? vertical : horizontal).push({ ...run, link });
+			if (view && !nearView(run, view, pad)) continue;
+			(run.vertical ? vertical : horizontal).push({ ...run, link });
 		}
+	}
+	return { horizontal, vertical };
+}
+
+// An intersection can carry two through routes AND a rounded turn.
+// Only bridge uninterrupted crossings, regardless of which route is hovered.
+export function busCrossings(links: BusLink[], view: ArrowViewport) {
+	const { horizontal, vertical } = visibleRuns(links, view);
+	const turns = new Set<string>();
+	for (const link of links) {
+		for (const point of link.points.slice(1, -1)) turns.add(`${point.x}:${point.y}`);
 	}
 	const crossings = new Map<string, Point & { across: Set<BusLink>; down: Set<BusLink> }>();
 	for (const h of horizontal) {
@@ -349,16 +357,8 @@ export function busArrows(
 ) {
 	if (zoom <= 0.28) return [];
 	const highlighted = active ? new Set(links) : undefined;
-	const horizontal: Run[] = [];
-	const vertical: Run[] = [];
 	// Keep nearby obstacles even if the highlighted route is only a subset.
-	const pad = (270 + 35 * zoom) / zoom;
-	for (const link of context) {
-		for (const run of link.segments) {
-			if (view && !nearView(run, view, pad)) continue;
-			(run.vertical ? vertical : horizontal).push({ ...run, link });
-		}
-	}
+	const { horizontal, vertical } = visibleRuns(context, view, (270 + 35 * zoom) / zoom);
 	const candidates: Candidate[] = [];
 	for (const span of directionalSpans(horizontal, vertical, highlighted, priority))
 		placeArrows(span, zoom, active, view, candidates);

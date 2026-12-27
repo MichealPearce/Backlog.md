@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Task } from "../../types";
 import { BrowserAccessProvider, useBrowserAccess } from "../contexts/BrowserAccessContext";
 import { useI18n } from "../contexts/I18nContext";
@@ -19,12 +19,9 @@ interface Props {
 	milestone?: string;
 	target: () => HTMLElement | undefined;
 	onBounds: React.Dispatch<React.SetStateAction<ExpandedCard | undefined>>;
-	parents?: Set<string>;
-	dependents?: Set<string>;
+	ports: ReactNode;
 	dateFormat?: string;
 	hasSubtasks: boolean;
-	onInspect: (label: string, ids: Iterable<string>, event: React.MouseEvent) => void;
-	onSelect: (id: string) => void;
 	dismiss: () => void;
 }
 
@@ -43,12 +40,9 @@ function Details({
 	milestone,
 	target,
 	onBounds,
-	parents,
-	dependents,
+	ports,
 	dateFormat,
 	hasSubtasks,
-	onInspect,
-	onSelect,
 	dismiss,
 }: Props) {
 	const { t } = useI18n();
@@ -107,25 +101,6 @@ function Details({
 		observer.observe(box);
 		return () => observer.disconnect();
 	}, [task.id, hasSubtasks, centerX, middle, zoom, onBounds]);
-	function port(side: "left" | "right", label: string, ids?: Set<string>) {
-		if (!ids?.size) return null;
-		return (
-			<button
-				type="button"
-				className="flow-port focus-ring"
-				data-side={side}
-				title={label}
-				aria-label={label + " · " + task.id}
-				onClick={(event) => {
-					const [first] = ids;
-					if (ids.size === 1 && first) onSelect(first);
-					else onInspect(label, ids, event);
-				}}
-			>
-				{ids.size}
-			</button>
-		);
-	}
 	return (
 		<article
 			data-flow-id={task.id}
@@ -136,8 +111,7 @@ function Details({
 			style={{ zoom: zoom / 1.5 }}
 			aria-current="true"
 		>
-			{port("left", t("common.dependencies"), parents)}
-			{port("right", t("taskDetails.dependents"), dependents)}
+			{ports}
 			<header className="flex items-center gap-2 px-4 pt-3 pb-2 text-xs text-ink-2">
 				<i className="flow-dot" data-status={state} />
 				<span className="font-mono font-semibold text-accent-strong">{task.id}</span>

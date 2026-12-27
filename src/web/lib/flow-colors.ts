@@ -1,7 +1,7 @@
 import { getMilestoneLabel } from "../../core/milestone-lifecycle";
 import type { Milestone } from "../../types";
 import type { TranslateFn } from "../contexts/I18nContext";
-import type { FlowGraph } from "./flow-graph";
+import type { FlowCard, FlowGraph } from "./flow-graph";
 import type { FlowLayout } from "./flow-layout";
 import type { BusLink } from "./flow-routing";
 
@@ -22,6 +22,19 @@ export function flowStatusLabels(t: TranslateFn) {
 		ready: t("tasks.ready"),
 		waiting: t("flow.waiting"),
 	};
+}
+
+export function flowStatusSegments(cards: FlowCard[], t: TranslateFn, order: "toolbar" | "ring") {
+	const labels = flowStatusLabels(t);
+	const counts = new Map<FlowCard["state"], number>();
+	// Rings follow card order. The toolbar keeps a fixed left-to-right order.
+	if (order === "toolbar") {
+		for (const key of Object.keys(statusColors) as FlowCard["state"][]) counts.set(key, 0);
+	}
+	for (const { state } of cards) counts.set(state, (counts.get(state) ?? 0) + 1);
+	return [...counts]
+		.filter(([, value]) => value > 0)
+		.map(([key, value]) => ({ key, value, color: statusColors[key], label: labels[key] }));
 }
 
 const palette = ["syntax-keyword", "syntax-number", "syntax-string", "flow-purple", "accent-strong", "flow-pink"];

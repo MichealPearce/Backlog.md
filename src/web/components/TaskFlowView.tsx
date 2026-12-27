@@ -1,27 +1,28 @@
 import FlowLegend from "./FlowLegend";
-import { flowLegend, flowStatusLabels, lineModes, statusColors, type LineMode } from "../lib/flow-colors";
-import { useFlowTransition } from "../hooks/useFlowTransition";
+import { flowLegend, flowStatusSegments } from "../lib/flow-colors";
+import { useFlowNavigation } from "../hooks/useFlowNavigation";
 import { useFlowRelations } from "../hooks/useFlowRelations";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FlowNode } from "../../core/task-flow.ts";
 import type { Task, Milestone } from "../../types";
 import { useI18n } from "../contexts/I18nContext";
-import { StackedBar } from "./charts/StackedBar";
 import { layoutFocus } from "../lib/flow-focus";
 import FlowInspection from "./FlowInspection";
-import { type CameraPosition, useFlowCamera } from "../hooks/useFlowCamera";
-import { flowRecords, flowGraph, type FlowCard, type Focus } from "../lib/flow-graph";
+import { useFlowCamera } from "../hooks/useFlowCamera";
+import { flowRecords, flowGraph, type FlowCard } from "../lib/flow-graph";
 import { RIBBON, layoutFlow } from "../lib/flow-layout";
 import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard } from "../lib/flow-routing";
 import AcceptanceCriteriaProgress from "./AcceptanceCriteriaProgress";
-import ActionsMenu, { type MenuAction } from "./ActionsMenu";
-import FlowActions from "./FlowActions";
+import type { MenuAction } from "./ActionsMenu";
+import FlowMinimap from "./FlowMinimap";
+import FlowPorts from "./FlowPorts";
+import FlowToolbar, { useFlowOptions } from "./FlowToolbar";
 import FlowTaskCard from "./FlowTaskCard";
-import { FlowMap, FlowMinimap } from "./FlowMap";
+import { FlowMap } from "./FlowMap";
 import OpenQuestionsMark from "./OpenQuestionsMark";
 import PriorityBars from "./PriorityBars";
 import TaskLink from "./TaskLink";
-import { Button, SegmentedControl, SelectPopover, IconButton, ExpandIcon, CloseIcon } from "./ui";
+import { Button } from "./ui";
 
 interface FlowProps {
 	tasks: Task[];
@@ -50,45 +51,23 @@ export default function TaskFlowView({
 	project,
 }: FlowProps) {
 	const { t, tPlural } = useI18n();
-	const [fullscreen, setFullscreen] = useState(false);
+	const options = useFlowOptions();
+	const { group, done, mini, fullscreen } = options;
 	const camera = useFlowCamera();
 	const { zoom, viewport } = camera;
-	const [group, setGroup] = useState("none");
-	const [done, setDone] = useState("dim");
-	const [mini, setMini] = useState(false);
 	const [folded, setFolded] = useState(new Set<string>());
 	const [closed, setClosed] = useState(new Set<string>());
-	const [history, setHistory] = useState<string[]>([]);
-	const [cursor, setCursor] = useState(-1);
-	const selectedId = history[cursor];
-	function select(id: string) {
-		if (id === selectedId) return;
-		setHistory([...history.slice(0, cursor + 1), id]);
-		setCursor(cursor + 1);
-	}
 	const { relations, setRelations, inspect, popup } = useFlowRelations();
-	const [hover, setHover] = useState<string>();
 	const sections = useRef(new Map<string, HTMLElement>());
-	const links = useRef(new Map<string, HTMLAnchorElement>());
 	const { cards, completed, recommendedId } = useMemo(
 		() => flowRecords(tasks, visibleTasks, statuses, milestones, archived, priorities),
 		[tasks, visibleTasks, statuses, milestones, archived, priorities],
 	);
 	const records = useMemo(() => (done === "hide" ? cards : [...cards, ...completed]), [cards, completed, done]);
 	const byId = useMemo(() => new Map(records.map((card) => [card.id, card])), [records]);
-	const [overviewMode, setOverviewMode] = useState<LineMode>("default");
-	const [focusMode, setFocusMode] = useState<LineMode>("relationship");
-	const [inspection, setInspection] = useState<
-		Focus & {
-			origin: CameraPosition;
-			initialId: string;
-			previousCursor: number;
-			previousHistory: string[];
-		}
-	>();
-	const captureTransition = useFlowTransition(viewport, inspection?.id);
-	const inspected = inspection && byId.get(inspection.id);
-	const focus = inspected && inspection;
+	const navigation = useFlowNavigation(byId, camera, reveal, () => setRelations(undefined));
+	const { selectedId, inspected, links, hover, setHover, show, controls } = navigation;
+	const { focus, dismiss } = controls;
 	const [obstacle, setObstacle] = useState<ExpandedCard>();
 	const overviewGraph = useMemo(() => flowGraph(records, folded), [records, folded]);
 	const overviewZoom = group === "none" ? 1 : (focus?.origin.zoom ?? zoom);
@@ -97,8 +76,8 @@ export default function TaskFlowView({
 		[overviewGraph, group, closed, recommendedId, overviewZoom],
 	);
 	const graph = useMemo(
-		() => (inspection && folded.size ? flowGraph(records, new Set()) : overviewGraph),
-		[!!inspection, folded, records, overviewGraph],
+		() => (focus && folded.size ? flowGraph(records, new Set()) : overviewGraph),
+		[!!focus, folded, records, overviewGraph],
 	);
 	const expanded = zoom >= 0.7 && obstacle?.id === focus?.id ? obstacle : undefined;
 	const detailHeight = zoom < 0.7 ? CARD_HEIGHT : (expanded?.height ?? 210);
@@ -107,8 +86,7 @@ export default function TaskFlowView({
 		[graph, focus, detailHeight, expanded],
 	);
 	const layout = scene?.layout ?? overview;
-	const lineMode = scene ? focusMode : overviewMode;
-	const choices: readonly LineMode[] = scene ? ["relationship", ...lineModes] : lineModes;
+	const lineMode = focus ? options.focusMode : options.overviewMode;
 	const relatives = scene ? scene.children.length + Number(!!scene.parent) - scene.linked.size : 0;
 	const legend = useMemo(
 		() => flowLegend(lineMode, graph, layout, milestones, t, relatives),
@@ -132,7 +110,6 @@ export default function TaskFlowView({
 	const current = selectedId && (graph.owner.get(selectedId) ?? selectedId);
 	const selected =
 		available.find((c) => c.id === current) ?? available.find((c) => c.id === recommendedId) ?? available[0];
-	const returnTo = useRef<string | undefined>(undefined);
 	const traceId = hover ?? selected?.id ?? "";
 	const path = useMemo(
 		() => (scene ? new Set(scene.layout.positions.keys()) : graph.path(traceId).ids),
@@ -174,75 +151,19 @@ export default function TaskFlowView({
 	});
 	const detail = zoom < 0.35 ? "overview" : zoom < 0.7 ? "compact" : zoom < 1.2 ? "standard" : "detail";
 	const expandedId = detail === "compact" || detail === "overview" ? undefined : focus?.id;
-	function expand(id: string, index?: number) {
-		if (!byId.get(id)?.task) return;
-		if (id !== inspection?.id) captureTransition();
-		if (index === undefined) select(id);
-		else setCursor(index);
-		setRelations(undefined);
-		setHover(undefined);
-		setInspection(
-			inspection
-				? { ...inspection, id }
-				: {
-						id,
-						origin: camera.position(),
-						initialId: id,
-						previousHistory: history,
-						previousCursor: cursor,
-						direction: "both",
-						depth: 1,
-					},
-		);
-	}
-	function dismiss() {
-		if (!inspection) return;
-		captureTransition();
-		setInspection(undefined);
-		setCursor(inspection.previousCursor);
-		setHover(undefined);
-		returnTo.current = inspection.initialId;
-		setHistory(inspection.previousHistory);
-		camera.jump(inspection.origin);
-	}
-	useLayoutEffect(() => {
-		if (inspection && !inspected) dismiss();
-		if (!inspection && returnTo.current) {
-			links.current.get(returnTo.current)?.focus({ preventScroll: true });
-			returnTo.current = undefined;
-		}
-	}, [inspection, inspected]);
-	const ready = cards.filter((c) => c.state === "ready");
-	const active = cards.filter((c) => c.state === "active").length;
+	const counts = useMemo(() => flowStatusSegments(records, t, "toolbar"), [records, t]);
+	const ready = counts.find(({ key }) => key === "ready")?.value ?? 0;
 	const mapped = layout.columns.length > 0;
 	const noMilestone = group === "milestone" && layout.bands.find((band) => !band.key);
-	const pending = useRef<string | undefined>(undefined);
-	useEffect(() => {
-		const link = pending.current && links.current.get(pending.current);
-		if (!link) return;
-		pending.current = undefined;
-		link.focus({ preventScroll: true });
-		link.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-	});
-	function show(id: string, index?: number) {
-		if (!byId.has(id)) return;
-		if (inspection) return expand(id, index);
+	function reveal(id: string) {
 		if (!available.some((card) => card.id === id)) {
 			setFolded(new Set());
 			setClosed(new Set());
 		}
-
-		setInspection(undefined);
-		pending.current = id;
-		if (index === undefined) select(id);
-		else setCursor(index);
-		setRelations(undefined);
 	}
 	function resetView() {
 		setClosed(new Set());
-		setRelations(undefined);
-		setInspection(undefined);
-		camera.jump({ zoom: 1, left: 0, top: 0 });
+		navigation.resetView();
 	}
 	function indicators(task?: Task, density: "card" | "list" = "card") {
 		if (!task) return null;
@@ -268,7 +189,7 @@ export default function TaskFlowView({
 								<span className="flow-dot" data-status={state} />
 								<span className="font-mono text-xs text-ink-2">{id}</span>
 								<span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.title}</span>
-								{ready.length > 1 && id === recommendedId && (
+								{ready > 1 && id === recommendedId && (
 									<span className="text-xs text-accent-text">{t("flow.suggested")}</span>
 								)}
 								{indicators(task, "list")}
@@ -298,11 +219,12 @@ export default function TaskFlowView({
 		return reasons.join(" · ") || node.status;
 	};
 	function renderCard(card: FlowCard) {
+		const mapped = layout.positions.has(card.id);
 		return (
 			<FlowTaskCard
 				key={card.id}
 				card={card}
-				horizontal={scene?.horizontal}
+				ports={mapped && <FlowPorts id={card.id} graph={graph} scene={scene} inspect={inspect} onHover={setHover} />}
 				relationship={
 					card.id === scene?.parent
 						? "parent"
@@ -315,16 +237,15 @@ export default function TaskFlowView({
 				graph={graph}
 				records={byId}
 				concealed={expandedId === card.id}
-				mapped={layout.positions.has(card.id)}
+				mapped={mapped}
 				detailed={zoom >= 1.2}
 				selected={selected === card}
 				onPath={path.has(card.id)}
 				completed={done}
 				expanded={!folded.has(card.id)}
 				indicators={indicators(card.task)}
-				onHover={setHover}
 				onInspect={inspect}
-				onSelect={() => expand(card.id)}
+				onSelect={() => show(card.id, { focus: true })}
 				project={project}
 				reason={card.node && showReason(card.node)}
 				onToggle={focus ? undefined : () => setFolded(toggle(folded, card.id))}
@@ -378,35 +299,10 @@ export default function TaskFlowView({
 		[t("flow.independent"), layout.independent.length],
 		[t("flow.unresolved"), layout.stalled.length],
 	];
-	const groups: [string, string][] = [
-		["none", t("common.none")],
-		["milestone", t("common.milestone")],
-		["assignee", t("common.assignee")],
-		["label", t("common.labels")],
-		["priority", t("common.priority")],
-		["parent", t("common.parent")],
-	];
 	const candidates = (focus ? records : available).filter((card) => card.state === "ready");
 	const nextReady = candidates.length
 		? candidates[(candidates.findIndex((card) => card === selected) + 1) % candidates.length]
 		: undefined;
-	const previous = history.findLastIndex((id, i) => i < cursor && byId.has(id));
-	const next = history.findIndex((id, i) => i > cursor && byId.has(id));
-	function travel(index: number) {
-		const id = history[index];
-		if (id) show(id, index);
-	}
-
-	const labels = flowStatusLabels(t);
-	const totals = {
-		done: done === "hide" ? 0 : completed.length,
-		ready: ready.length,
-		active,
-		waiting: cards.length - ready.length - active,
-	};
-	const counts = (Object.keys(totals) as (keyof typeof totals)[])
-		.filter((key) => totals[key] > 0)
-		.map((key) => ({ key, color: statusColors[key], value: totals[key], label: labels[key] }));
 	const actions: MenuAction[] = [];
 	const viewActions: MenuAction[] = [];
 	if (nextReady) actions.push({ label: t("flow.nextReady"), onSelect: () => show(nextReady.id) });
@@ -447,7 +343,6 @@ export default function TaskFlowView({
 					},
 				});
 		}
-	const screenLabel = t(fullscreen ? "flow.exitFullscreen" : "flow.fullscreen");
 	return (
 		<div
 			className="task-flow flex grow flex-col"
@@ -460,185 +355,40 @@ export default function TaskFlowView({
 				if (event.key !== "Escape") return;
 				if (relations) setRelations(undefined);
 				else if (entry) lock();
-				else if (inspection) dismiss();
-				else if (fullscreen) setFullscreen(false);
+				else if (focus) dismiss();
+				else if (fullscreen) options.update({ fullscreen: false });
 				else return;
 				event.stopPropagation();
 			}}
 		>
-			<div
-				data-focused={!!focus}
-				className="flow-actions panel-gutter flex items-center gap-2 border-b border-line py-1.5"
-			>
-				<div className="flow-choices flex min-w-0 items-center gap-1">
-					{previous >= 0 && mapped && (
-						<Button
-							size="sm"
-							variant="quiet"
-							aria-label={t("common.back")}
-							title={t("common.back")}
-							onClick={() => travel(previous)}
-						>
-							←
-						</Button>
-					)}
-					{next >= 0 && mapped && (
-						<Button
-							size="sm"
-							variant="quiet"
-							aria-label={t("common.next")}
-							title={t("common.next")}
-							onClick={() => travel(next)}
-						>
-							→
-						</Button>
-					)}
-					{focus ? (
-						<>
-							<Button size="sm" title={t("common.close") + " (Esc)"} onClick={dismiss}>
-								<span className="truncate">{focus.id} ×</span>
-							</Button>
-							<SelectPopover
-								label={t("flow.direction")}
-								title={t("flow.direction")}
-								value={focus.direction}
-								showCaret
-								choices={[
-									{ value: "both", label: t("common.all") },
-									{ value: "up", label: t("common.dependencies") },
-									{ value: "down", label: t("taskDetails.dependents") },
-								]}
-								onChange={(direction) => setInspection({ ...focus, direction })}
-							/>
-							<SelectPopover
-								label={t("flow.depth")}
-								title={t("flow.depth")}
-								value={String(focus.depth)}
-								showCaret
-								choices={[1, 2, 3, Infinity].map((n) => ({
-									value: String(n),
-									label: n === Infinity ? t("common.all") : String(n),
-								}))}
-								onChange={(depth) => setInspection({ ...focus, depth: Number(depth) })}
-							>
-								<span>
-									<span className="flow-depth-label">{t("flow.depth")} </span>
-									{focus.depth === Infinity ? t("common.all") : focus.depth}
-								</span>
-							</SelectPopover>
-						</>
-					) : (
-						<SelectPopover
-							label={t("flow.group")}
-							showCaret
-							title={t("flow.group") + " · " + groups.find(([key]) => key === group)?.[1]}
-							value={group}
-							choices={groups.map(([value, label]) => ({ value, label }))}
-							onChange={(value) => {
-								setGroup(value);
-								resetView();
-							}}
-						>
-							<span className="flow-filter-name">{t("flow.group")}</span>
-							<span className="truncate text-ink-3">{groups.find(([key]) => key === group)?.[1]}</span>
-						</SelectPopover>
-					)}
-				</div>
-
-				{(mapped || completed.length > 0 || viewActions.length > 0) && (
-					<FlowActions actions={viewActions}>
-						{(layout.links.length > 0 || scene) && (
-							<div className="mb-1 border-b border-line p-1" role="group" aria-label={t("flow.lineColor")}>
-								<div className="px-1.5 py-1 text-xs text-ink-2">{t("flow.lineColor")}</div>
-								{choices.map((mode) => (
-									<button
-										key={mode}
-										type="button"
-										className="focus-ring flex w-full items-center justify-between rounded-control px-1.5 py-1 text-[13px] hover:bg-hover"
-										aria-label={t(`flow.lines.${mode}`)}
-										aria-pressed={mode === lineMode}
-										onClick={() => (scene ? setFocusMode(mode) : setOverviewMode(mode))}
-									>
-										{t(`flow.lines.${mode}`)}
-										{mode === lineMode && <span aria-hidden>✓</span>}
-									</button>
-								))}
-							</div>
-						)}
-						{completed.length > 0 && (
-							<div className="mb-1 border-b border-line p-2">
-								<div className="mb-1 text-xs text-ink-2">{t("stats.completed")}</div>
-								<SegmentedControl
-									size="sm"
-									label={t("stats.completed")}
-									value={done}
-									options={(["hide", "show", "dim"] as const).map((value) => ({ value, label: t(`flow.${value}`) }))}
-									onChange={(value) => {
-										setDone(value);
-										resetView();
-									}}
-								/>
-							</div>
-						)}
-						{mapped && (
-							<button
-								type="button"
-								className="focus-ring flex w-full items-center justify-between rounded-control px-2.5 py-1.5 text-[13px] hover:bg-hover"
-								aria-pressed={mini}
-								onClick={() => setMini(!mini)}
-							>
-								{t("flow.map")}
-								{mini && <span aria-hidden>✓</span>}
-							</button>
-						)}
-					</FlowActions>
-				)}
-				{!focus && counts.length > 0 && (
-					<div className="flow-counts" aria-live="polite">
-						<div
-							className="mb-1.5 flex items-center justify-between gap-2 text-xs leading-none text-ink-2"
-							aria-hidden="true"
-						>
-							{counts.map(({ key, value, label, color }) => (
-								<span key={key} className="inline-flex items-center gap-1.5" title={label + " " + value}>
-									<span className="size-2 shrink-0 rounded-[2px]" style={{ backgroundColor: color }} />
-									<span className="flow-count-name">{label}</span>
-									<span className="font-mono font-medium text-ink">{value}</span>
-								</span>
-							))}
-						</div>
-						<StackedBar segments={counts} heightClass="h-1.5" />
-					</div>
-				)}
-				<div className="relative flex shrink-0 items-center gap-1">
-					{actions.length > 0 && (
-						<ActionsMenu
-							label={t("common.moreActions")}
-							actions={actions}
-							menuClassName="absolute right-0 top-full mt-1 w-52 max-h-64"
-						/>
-					)}
-					<IconButton label={screenLabel} title={screenLabel} onClick={() => setFullscreen(!fullscreen)}>
-						{fullscreen ? <CloseIcon /> : <ExpandIcon />}
-					</IconButton>
-				</div>
-			</div>
+			<FlowToolbar
+				options={options}
+				navigation={controls}
+				layout={layout}
+				counts={counts}
+				hasCompleted={completed.length > 0}
+				actions={actions}
+				viewActions={viewActions}
+				resetView={resetView}
+			/>
 			<div className="flow-stage">
 				<div className="flow-scroll" tabIndex={inspected || fullscreen ? -1 : undefined} ref={viewport} {...camera.pan}>
 					{mapped && (
 						<FlowMap
 							legend={legend}
 							entry={entry}
-							pin={returnTo.current ?? pending.current ?? selected?.id}
+							pin={navigation.pin ?? selected?.id}
 							layout={layout}
-							showProgress={done !== "hide"}
-							group={scene ? "none" : group}
+							headers={{
+								group: scene ? "none" : group,
+								milestones,
+								showProgress: done !== "hide",
+								toggle: (key) => setClosed(toggle(closed, key)),
+							}}
 							scene={scene}
-							milestones={milestones}
 							zoom={zoom}
 							path={path}
 							tracing={!!hover || selected?.id === current}
-							toggle={(key) => setClosed(toggle(closed, key))}
 							renderCard={renderCard}
 							inspect={(links, event) =>
 								inspect(
@@ -662,12 +412,11 @@ export default function TaskFlowView({
 									milestone={
 										milestones.find((m) => m.id === inspected.task?.milestone)?.title ?? inspected.task.milestone
 									}
-									parents={scene.horizontal(inspected.id, graph.parents.get(inspected.id))}
-									dependents={scene.horizontal(inspected.id, graph.dependents.get(inspected.id))}
+									ports={
+										<FlowPorts id={inspected.id} graph={graph} scene={scene} inspect={inspect} onSelect={show} />
+									}
 									dateFormat={dateFormat}
 									hasSubtasks={direct.size > 0}
-									onInspect={inspect}
-									onSelect={show}
 									dismiss={dismiss}
 								/>
 							)}
