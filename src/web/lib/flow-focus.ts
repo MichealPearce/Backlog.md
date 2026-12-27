@@ -1,13 +1,13 @@
 import type { FlowGraph, Focus } from "./flow-graph";
 import { type FlowLayout, rankCards } from "./flow-layout";
-import { CARD_HEIGHT, CARD_WIDTH, type Point, routeBus } from "./flow-routing";
+import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard, type Point, routeBus } from "./flow-routing";
 
 const row = CARD_HEIGHT + 24;
 const centerWidth = 296;
 const sideWidth = CARD_WIDTH + 64;
 
 // The central column is a family tree. Only actual dependency edges enter the bus.
-export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number) {
+export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number, expanded?: ExpandedCard) {
 	const { id } = focus;
 	const records = new Map(graph.visible.map((card) => [card.id, card]));
 	const task = records.get(id)?.task;
@@ -102,7 +102,7 @@ export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number
 		width,
 		height,
 		links: [
-			...routeBus(edges, positions, columns, rank, 24),
+			...routeBus(edges, positions, columns, rank, 24, expanded),
 			...routeBus(childEdges, positions, childColumns, childRanks, 24),
 		],
 		chain: new Set(),
@@ -114,6 +114,7 @@ export function layoutFocus(graph: FlowGraph, focus: Focus, detailHeight: number
 		layout,
 		middle,
 		half,
+		cardWidth: expanded?.width ?? CARD_WIDTH,
 		centerX,
 		childTop,
 		childColumns,

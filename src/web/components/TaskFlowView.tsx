@@ -1,5 +1,5 @@
 import FlowLegend from "./FlowLegend";
-import { flowLegend, lineModes, statusColors, type LineMode } from "../lib/flow-colors";
+import { flowLegend, flowStatusLabels, lineModes, statusColors, type LineMode } from "../lib/flow-colors";
 import { useFlowTransition } from "../hooks/useFlowTransition";
 import { useFlowRelations } from "../hooks/useFlowRelations";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +21,7 @@ import { FlowMap, FlowMinimap } from "./FlowMap";
 import OpenQuestionsMark from "./OpenQuestionsMark";
 import PriorityBars from "./PriorityBars";
 import TaskLink from "./TaskLink";
-import { Button, SelectPopover, IconButton, ExpandIcon, CloseIcon } from "./ui";
+import { Button, SegmentedControl, SelectPopover, IconButton, ExpandIcon, CloseIcon } from "./ui";
 
 interface FlowProps {
 	tasks: Task[];
@@ -91,7 +91,7 @@ export default function TaskFlowView({
 	const focus = inspected && inspection;
 	const [obstacle, setObstacle] = useState<ExpandedCard>();
 	const overviewGraph = useMemo(() => flowGraph(records, folded), [records, folded]);
-	const overviewZoom = focus?.origin.zoom ?? zoom;
+	const overviewZoom = group === "none" ? 1 : (focus?.origin.zoom ?? zoom);
 	const overview = useMemo(
 		() => layoutFlow(overviewGraph, group, closed, recommendedId, overviewZoom),
 		[overviewGraph, group, closed, recommendedId, overviewZoom],
@@ -100,10 +100,11 @@ export default function TaskFlowView({
 		() => (inspection && folded.size ? flowGraph(records, new Set()) : overviewGraph),
 		[!!inspection, folded, records, overviewGraph],
 	);
-	const detailHeight = zoom < 0.7 ? CARD_HEIGHT : obstacle && obstacle.id === focus?.id ? obstacle.height : 210;
+	const expanded = zoom >= 0.7 && obstacle?.id === focus?.id ? obstacle : undefined;
+	const detailHeight = zoom < 0.7 ? CARD_HEIGHT : (expanded?.height ?? 210);
 	const scene = useMemo(
-		() => (focus ? layoutFocus(graph, focus, detailHeight) : undefined),
-		[graph, focus, detailHeight],
+		() => (focus ? layoutFocus(graph, focus, detailHeight, expanded) : undefined),
+		[graph, focus, detailHeight, expanded],
 	);
 	const layout = scene?.layout ?? overview;
 	const lineMode = scene ? focusMode : overviewMode;
@@ -132,7 +133,11 @@ export default function TaskFlowView({
 	const selected =
 		available.find((c) => c.id === current) ?? available.find((c) => c.id === recommendedId) ?? available[0];
 	const returnTo = useRef<string | undefined>(undefined);
-	const path = scene ? new Set(layout.positions.keys()) : graph.path(hover ?? selected?.id ?? "").ids;
+	const traceId = hover ?? selected?.id ?? "";
+	const path = useMemo(
+		() => (scene ? new Set(scene.layout.positions.keys()) : graph.path(traceId).ids),
+		[scene, graph, traceId],
+	);
 	const direct = new Set(scene?.children);
 	const family = new Set(direct);
 	for (const id of family) {
@@ -237,7 +242,7 @@ export default function TaskFlowView({
 		setClosed(new Set());
 		setRelations(undefined);
 		setInspection(undefined);
-		camera.start();
+		camera.jump({ zoom: 1, left: 0, top: 0 });
 	}
 	function indicators(task?: Task, density: "card" | "list" = "card") {
 		if (!task) return null;
@@ -308,7 +313,7 @@ export default function TaskFlowView({
 				}
 				graph={graph}
 				records={byId}
-				concealed={!!focus && (expandedId === card.id || !path.has(card.id))}
+				concealed={expandedId === card.id}
 				mapped={layout.positions.has(card.id)}
 				detailed={zoom >= 1.2}
 				selected={selected === card}
@@ -334,7 +339,6 @@ export default function TaskFlowView({
 			items.length > 0 && (
 				<section
 					className="panel-gutter py-3"
-					style={{ visibility: focus && !items.some((c) => path.has(c.id)) ? "hidden" : undefined }}
 					ref={(element) => {
 						if (element) sections.current.set(label, element);
 						else sections.current.delete(label);
@@ -392,22 +396,16 @@ export default function TaskFlowView({
 		if (id) show(id, index);
 	}
 
-	const counts = [
-		{
-			key: "done",
-			color: statusColors.done,
-			value: done === "hide" ? 0 : completed.length,
-			label: t("stats.completed"),
-		},
-		{ key: "ready", color: statusColors.ready, value: ready.length, label: t("tasks.ready") },
-		{ key: "active", color: statusColors.active, value: active, label: t("stats.inProgress") },
-		{
-			key: "waiting",
-			color: statusColors.waiting,
-			value: cards.length - ready.length - active,
-			label: t("flow.waiting"),
-		},
-	].filter(({ value }) => value > 0);
+	const labels = flowStatusLabels(t);
+	const totals = {
+		done: done === "hide" ? 0 : completed.length,
+		ready: ready.length,
+		active,
+		waiting: cards.length - ready.length - active,
+	};
+	const counts = (Object.keys(totals) as (keyof typeof totals)[])
+		.filter((key) => totals[key] > 0)
+		.map((key) => ({ key, color: statusColors[key], value: totals[key], label: labels[key] }));
 	const actions: MenuAction[] = [];
 	const viewActions: MenuAction[] = [];
 	if (nextReady) actions.push({ label: t("flow.nextReady"), onSelect: () => show(nextReady.id) });
@@ -569,24 +567,16 @@ export default function TaskFlowView({
 						{completed.length > 0 && (
 							<div className="mb-1 border-b border-line p-2">
 								<div className="mb-1 text-xs text-ink-2">{t("stats.completed")}</div>
-								<div className="flex gap-1" role="group" aria-label={t("stats.completed")}>
-									{(["hide", "show", "dim"] as const).map((value) => (
-										<Button
-											key={value}
-											size="sm"
-											className="flex-1"
-											variant="quiet"
-											active={value === done}
-											aria-pressed={value === done}
-											onClick={() => {
-												setDone(value);
-												resetView();
-											}}
-										>
-											{t(`flow.${value}`)}
-										</Button>
-									))}
-								</div>
+								<SegmentedControl
+									size="sm"
+									label={t("stats.completed")}
+									value={done}
+									options={(["hide", "show", "dim"] as const).map((value) => ({ value, label: t(`flow.${value}`) }))}
+									onChange={(value) => {
+										setDone(value);
+										resetView();
+									}}
+								/>
 							</div>
 						)}
 						{mapped && (
@@ -646,8 +636,6 @@ export default function TaskFlowView({
 							milestones={milestones}
 							zoom={zoom}
 							path={path}
-
-							obstacle={expandedId && obstacle?.id === expandedId ? obstacle : undefined}
 							tracing={!!hover || selected?.id === current}
 							toggle={(key) => setClosed(toggle(closed, key))}
 							renderCard={renderCard}
@@ -658,7 +646,31 @@ export default function TaskFlowView({
 									event,
 								)
 							}
-						/>
+						>
+							{scene && inspected?.task && (
+								<FlowInspection
+									key={inspected.id}
+									task={inspected.task}
+									onBounds={setObstacle}
+									centerX={scene.centerX}
+									middle={scene.middle}
+									zoom={zoom}
+									project={project}
+									target={() => links.current.get(inspected.id)}
+									state={inspected.state}
+									milestone={
+										milestones.find((m) => m.id === inspected.task?.milestone)?.title ?? inspected.task.milestone
+									}
+									parents={graph.parents.get(inspected.id)}
+									dependents={graph.dependents.get(inspected.id)}
+									dateFormat={dateFormat}
+									hasSubtasks={direct.size > 0}
+									onInspect={inspect}
+									onSelect={show}
+									dismiss={dismiss}
+								/>
+							)}
+						</FlowMap>
 					)}
 					{!compact && section(t(mapped ? "flow.independent" : "flow.now"), layout.independent)}
 					{section(t("flow.unresolved"), layout.stalled)}
@@ -667,29 +679,8 @@ export default function TaskFlowView({
 							{t(visibleTasks.length ? "flow.empty" : "tasks.noTasksMatch")}
 						</p>
 					)}
-					{inspected?.task && (
-						<FlowInspection
-							key={inspected.id}
-							task={inspected.task}
-							onBounds={setObstacle}
-							zoom={zoom}
-							project={project}
-							target={() => links.current.get(inspected.id)}
-							state={inspected.state}
-							milestone={milestones.find((m) => m.id === inspected.task?.milestone)?.title ?? inspected.task.milestone}
-							parents={graph.parents.get(inspected.id)}
-							dependents={graph.dependents.get(inspected.id)}
-							dateFormat={dateFormat}
-							hasSubtasks={direct.size > 0}
-							onInspect={inspect}
-							onSelect={show}
-							dismiss={dismiss}
-						/>
-					)}
 				</div>
-				{legend.entries.size > 0 && (
-					<FlowLegend legend={legend} locked={locked} preview={setPreview} lock={lock} />
-				)}
+				{legend.entries.size > 0 && <FlowLegend legend={legend} locked={locked} preview={setPreview} lock={lock} />}
 				{mapped && (
 					<div className="flow-zoom flex items-center gap-1">
 						<Button size="sm" title={t("flow.zoomOut")} onClick={() => camera.animate(zoom / 1.25)}>
@@ -706,9 +697,7 @@ export default function TaskFlowView({
 						</Button>
 					</div>
 				)}
-				{mini && mapped && (
-					<FlowMinimap visible={focus ? path : undefined} viewport={viewport} layout={layout} zoom={zoom} />
-				)}
+				{mini && mapped && <FlowMinimap viewport={viewport} layout={layout} zoom={zoom} />}
 				{relations && relations.ids.every((id) => byId.has(id)) && (
 					<aside ref={popup} className="flow-relations">
 						<div className="flex items-center justify-between px-2 font-medium">

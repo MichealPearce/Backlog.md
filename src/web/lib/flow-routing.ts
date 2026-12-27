@@ -54,15 +54,29 @@ function rounded(points: Point[]) {
 	return { line, segments };
 }
 
+// Focus reserves a centered slot for the inspection and clear gutters on both sides.
+export interface ExpandedCard {
+	id: string;
+	width: number;
+	height: number;
+}
+
 export function routeBus(
 	edges: Edge[],
 	positions: Map<string, Point>,
 	columns: { x: number; width: number; cards: { id: string }[] }[],
 	rank: Map<string, number>,
 	gap: number,
+	expanded?: ExpandedCard,
 ) {
 	const links: BusLink[] = [];
-	const rows = columns.map((column) => column.cards.map((card) => positions.get(card.id)?.y ?? 0));
+	const rows = columns.map((column) => column.cards.map(({ id }) => positions.get(id)?.y ?? 0));
+	const index = expanded && rank.get(expanded.id);
+	const anchor = expanded && positions.get(expanded.id);
+	const inset = expanded ? (CARD_WIDTH - expanded.width) / 2 : 0;
+	const middle = (anchor?.y ?? 0) + CARD_HEIGHT / 2;
+	const above = middle - (expanded?.height ?? 0) / 2 - 12;
+	const below = middle + (expanded?.height ?? 0) / 2 + 12;
 	for (const { from, to } of edges) {
 		const a = positions.get(from);
 		const b = positions.get(to);
@@ -71,7 +85,7 @@ export function routeBus(
 		if (!a || !b || first === undefined || last === undefined) continue;
 		let y = a.y + CARD_HEIGHT / 2;
 		const target = b.y + CARD_HEIGHT / 2;
-		const points = [{ x: a.x + CARD_WIDTH, y }];
+		const points = [{ x: a.x + CARD_WIDTH - (expanded?.id === from ? inset : 0), y }];
 		const turn = (x: number, next: number) => {
 			if (next === y) return;
 			points.push({ x, y }, { x, y: next });
@@ -79,146 +93,25 @@ export function routeBus(
 		};
 		if (first >= last) {
 			const exit = columns[first];
-			turn(exit ? exit.x + exit.width - 6 : a.x + CARD_WIDTH + 22, 10);
+			const crosses = index !== undefined && last <= index && index <= first;
+			turn(exit ? exit.x + exit.width - 6 : a.x + CARD_WIDTH + 22, crosses && above < 10 ? below : 10);
 			turn((columns[last]?.x ?? 0) + 6, target);
 		} else {
 			for (let i = first + 1; i <= last; i++) {
 				const x = columns[i]?.x ?? 0;
 				// A long link can go straight through empty space or share the nearest gutter.
-				const obstacle = rows[i]?.find((top) => y >= top - 6 && y <= top + CARD_HEIGHT + 6);
 				if (i === last) turn(x, target);
-				else if (obstacle !== undefined) turn(x, obstacle + CARD_HEIGHT + gap / 2);
+				else if (i === index && y > above && y < below) turn(x, above >= 0 && y < middle ? above : below);
+				else {
+					const obstacle = rows[i]?.find((top) => y >= top - 6 && y <= top + CARD_HEIGHT + 6);
+					if (obstacle !== undefined) turn(x, obstacle + CARD_HEIGHT + gap / 2);
+				}
 			}
 		}
-		points.push({ x: b.x, y: target });
+		points.push({ x: b.x + (expanded?.id === to ? inset : 0), y: target });
 		links.push({ from, to, points, returning: first >= last, ...rounded(points) });
 	}
 	return links;
-}
-
-/** Measured offsets from the compact node, in the same units as the bus. */
-export interface ExpandedCard {
-	id: string;
-	left: number;
-	top: number;
-	width: number;
-	height: number;
-	portY: number;
-}
-
-export function avoidExpandedCard(
-	links: BusLink[],
-	card: ExpandedCard,
-	positions: Map<string, Point>,
-	columns: { x: number; width: number }[],
-	height: number,
-	visible: Set<string>,
-) {
-	const anchor = positions.get(card.id);
-	if (!anchor) return links;
-	const left = anchor.x + card.left;
-	const right = left + card.width;
-	const top = anchor.y + card.top;
-	const bottom = top + card.height;
-	const port = top + card.portY;
-	const clearance = 12;
-	// Reuse the existing column buses unless the expanded card covers one.
-	const column = columns.find((c) => anchor.x >= c.x && anchor.x < c.x + c.width);
-	if (!column) return links;
-	const west = Math.min(column.x, left - clearance);
-	const east = Math.max(column.x + column.width, right + clearance);
-
-	// Find a shared horizontal lane above or below the card, clear of other visible rows.
-	const rows = [...visible]
-		.flatMap((id) => {
-			const p = positions.get(id);
-			return id !== card.id && p && p.x < east && p.x + CARD_WIDTH > west ? [p.y] : [];
-		})
-		.sort((a, b) => a - b);
-	let above = top - clearance;
-	let below = bottom + clearance;
-	for (const row of rows) {
-		if (below > row - clearance && below < row + CARD_HEIGHT + clearance) below = row + CARD_HEIGHT + clearance;
-	}
-	for (const row of rows.toReversed()) {
-		if (above > row - clearance && above < row + CARD_HEIGHT + clearance) above = row - clearance;
-	}
-	function bypass(y: number) {
-		if (above < 0) return below;
-		if (below > height) return above;
-		return y - above < below - y ? above : below;
-	}
-
-	return links.map((link) => {
-		// Bus paths alternate horizontal runs and vertical turns. Move only obstructed
-		// turns, keeping both ends of each vertical run on the same track.
-		const points = link.points.map((p) => ({ ...p }));
-		const start = points[0];
-		const end = points.at(-1);
-		if (!start || !end) return link;
-		const outgoing = link.from === card.id;
-		const incoming = link.to === card.id;
-		if (outgoing) {
-			start.x = right;
-			start.y = port;
-		}
-		if (incoming) {
-			end.x = left;
-			end.y = port;
-		}
-		if (points.length === 2 && start.y !== end.y) {
-			const x = outgoing ? east : west;
-			points.splice(1, 0, { x, y: start.y }, { x, y: end.y });
-		}
-		let changed = outgoing || incoming;
-		for (let i = 1; i < points.length - 1; i += 2) {
-			const a = points[i];
-			const b = points[i + 1];
-			if (!a || !b) continue;
-			if (outgoing && i === 1) {
-				a.y = port;
-				a.x = b.x = Math.max(a.x, east);
-			}
-			if (incoming && i === points.length - 3) {
-				b.y = port;
-				a.x = b.x = Math.min(a.x, west);
-			}
-			if (
-				a.x > left - clearance &&
-				a.x < right + clearance &&
-				Math.max(a.y, b.y) > top - clearance &&
-				Math.min(a.y, b.y) < bottom + clearance
-			) {
-				a.x = b.x = a.x < (left + right) / 2 ? west : east;
-				changed = true;
-			}
-		}
-		const route: Point[] = [];
-		for (let i = 0; i < points.length; i += 2) {
-			const a = points[i];
-			const b = points[i + 1];
-			if (!a || !b) continue;
-			const crosses = Math.min(a.x, b.x) <= left && Math.max(a.x, b.x) >= right;
-			if (crosses && a.y > top - clearance && a.y < bottom + clearance) {
-				const y = bypass(a.y);
-				const enter = a.x < b.x ? west : east;
-				const exit = a.x < b.x ? east : west;
-				route.push(a, { x: enter, y: a.y }, { x: enter, y }, { x: exit, y }, { x: exit, y: b.y }, b);
-				changed = true;
-			} else route.push(a, b);
-		}
-		if (!changed) return link;
-		// A detour can start or end on an existing turn. Merge those collinear runs.
-		const bends: Point[] = [];
-		for (const p of route) {
-			const a = bends.at(-2);
-			const b = bends.at(-1);
-			if (b && p.x === b.x && p.y === b.y) continue;
-			if (a && b && ((a.x === b.x && b.x === p.x) || (a.y === b.y && b.y === p.y))) bends.pop();
-			bends.push(p);
-		}
-		return { ...link, points: bends, ...rounded(bends) };
-	});
 }
 
 // Hold the traced direction through the center of a crossing. Fractional

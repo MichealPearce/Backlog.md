@@ -15,6 +15,15 @@ export const statusColors = {
 	waiting: "var(--color-ink-3)",
 };
 
+export function flowStatusLabels(t: TranslateFn) {
+	return {
+		done: t("stats.completed"),
+		active: t("stats.inProgress"),
+		ready: t("tasks.ready"),
+		waiting: t("flow.waiting"),
+	};
+}
+
 const palette = ["syntax-keyword", "syntax-number", "syntax-string", "flow-purple", "accent-strong", "flow-pink"];
 
 function routeColor(key: string, used?: Set<string>) {
@@ -92,12 +101,7 @@ export function flowLegend(
 	}
 	const cards = new Map(graph.visible.map((card) => [card.id, card]));
 	const chain = mode === "chain" ? chainColors(graph) : undefined;
-	const labels = {
-		done: t("stats.completed"),
-		active: t("stats.inProgress"),
-		ready: t("tasks.ready"),
-		waiting: t("flow.waiting"),
-	};
+	const labels = flowStatusLabels(t);
 	const family = { key: "family", label: t("stats.epicsProgress"), color: "var(--color-flow-purple)" };
 	function group(link: BusLink): LineGroup {
 		const card = cards.get(mode === "destination" ? link.to : link.from);

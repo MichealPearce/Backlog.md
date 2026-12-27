@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test";
-import { avoidExpandedCard, busArrows, busCrossings, routeBus, sharedLinks } from "../web/lib/flow-routing";
+import { busArrows, busCrossings, routeBus, sharedLinks } from "../web/lib/flow-routing";
 
 // Three columns, with a short row in the middle and two links sharing its gutter.
 const positions = new Map([
@@ -19,7 +19,7 @@ const ranks = new Map([
 	["c", 2],
 	["d", 2],
 ]);
-const card = { id: "b", left: -18, top: -98, width: 230, height: 280, portY: 140 };
+const card = { id: "b", width: 230, height: 280 };
 
 it("detours shared routes around the expanded footprint without moving either port or changing the overview", () => {
 	const edges = [
@@ -31,7 +31,7 @@ it("detours shared routes around the expanded footprint without moving either po
 	];
 	const original = routeBus(edges, positions, columns, ranks, 32);
 	const before = structuredClone(original);
-	const routed = avoidExpandedCard(original, card, positions, columns, 500, new Set(positions.keys()));
+	const routed = routeBus(edges, positions, columns, ranks, 32, card);
 	expect(original).toEqual(before);
 	expect(routed[2]?.points.at(-1)).toEqual({ x: 266, y: 200 });
 	for (const link of routed.slice(3)) expect(link.points[0]).toEqual({ x: 496, y: 200 });
@@ -41,16 +41,16 @@ it("detours shared routes around the expanded footprint without moving either po
 	expect(busArrows(bypass, 1.5, true).some((arrow) => arrow.y === 352 && arrow.angle === 0)).toBe(true);
 });
 
+it("shares the upper gutter for links crossing above the focus center", () => {
+	const offset = new Map(positions).set("a", { x: 30, y: 128 });
+	const [route] = routeBus([{ from: "a", to: "c" }], offset, columns, ranks, 32, card);
+	expect(route?.segments.some((s) => !s.vertical && s.fixed === 48 && s.start < 380 && s.end > 380)).toBe(true);
+	expect(route?.points.at(-1)).toEqual({ x: 538, y: 200 });
+});
+
 it("uses the lower bus when a backward route would cross the top of an expanded card", () => {
-	const original = routeBus([{ from: "c", to: "a" }], positions, columns, ranks, 32);
-	const [result] = avoidExpandedCard(
-		original,
-		{ ...card, top: -158, height: 300 },
-		positions,
-		columns,
-		500,
-		new Set(positions.keys()),
-	);
+	const raised = new Map(positions).set("b", { x: 284, y: 108 });
+	const [result] = routeBus([{ from: "c", to: "a" }], raised, columns, ranks, 32, { ...card, height: 300 });
 	expect(result?.returning).toBe(true);
 	expect(result?.segments.some((s) => !s.vertical && s.fixed === 312 && s.start > s.end)).toBe(true);
 	expect(result?.segments.some((s) => !s.vertical && s.fixed === 10 && s.start > 380 && s.end < 380)).toBe(false);

@@ -1,4 +1,4 @@
-import type { FlowLegend, LegendEntry } from "../lib/flow-colors";
+import { flowStatusLabels, statusColors, type FlowLegend, type LegendEntry } from "../lib/flow-colors";
 import { useLayoutEffect, useRef, memo, type ReactNode, type RefObject, useState, useEffect, useMemo } from "react";
 import { getMilestoneLabel } from "../../core/milestone-lifecycle";
 import type { Milestone } from "../../types";
@@ -6,32 +6,18 @@ import { useI18n } from "../contexts/I18nContext";
 import type { layoutFocus } from "../lib/flow-focus";
 import type { FlowCard } from "../lib/flow-graph";
 import { type FlowLayout, RIBBON } from "../lib/flow-layout";
-import {
-	CARD_HEIGHT,
-	CARD_WIDTH,
-	type ArrowViewport,
-	nearView,
-	type BusLink,
-	type ExpandedCard,
-	avoidExpandedCard,
-} from "../lib/flow-routing";
+import { CARD_HEIGHT, CARD_WIDTH, type ArrowViewport, nearView, type BusLink } from "../lib/flow-routing";
 import FlowConnections from "./FlowConnections";
 
 function StatusRing({ cards }: { cards: FlowCard[] }) {
 	const { t } = useI18n();
-	const labels = {
-		ready: t("tasks.ready"),
-		active: t("stats.inProgress"),
-		waiting: t("flow.waiting"),
-		done: t("stats.completed"),
-	};
-	const colors = { ready: "accent-strong", active: "syntax-keyword", waiting: "ink-3", done: "syntax-string" };
+	const labels = flowStatusLabels(t);
 	const segments: string[] = [];
 	const summary: string[] = [];
 	let start = 0;
 	for (const [state, items] of Map.groupBy(cards, (card) => card.state)) {
 		const end = start + (100 * items.length) / cards.length;
-		segments.push(`var(--color-${colors[state]}) ${start}% ${end}%`);
+		segments.push(`${statusColors[state]} ${start}% ${end}%`);
 		summary.push(items.length + " " + labels[state]);
 		start = end;
 	}
@@ -129,7 +115,7 @@ interface Props {
 	zoom: number;
 	path: Set<string>;
 	scene?: ReturnType<typeof layoutFocus>;
-	obstacle?: ExpandedCard;
+	children?: ReactNode;
 	tracing: boolean;
 	showProgress: boolean;
 	toggle: (key: string) => void;
@@ -205,20 +191,14 @@ export function FlowMap({
 	zoom,
 	path,
 	scene,
-	obstacle,
+	children,
 	tracing,
 	toggle,
 	inspect,
 	renderCard,
 }: Props) {
 	const { t, tPlural } = useI18n();
-	const links = useMemo(
-		() =>
-			obstacle
-				? avoidExpandedCard(layout.links, obstacle, layout.positions, layout.columns, layout.height, path)
-				: layout.links,
-		[layout, obstacle, path],
-	);
+	const { links } = layout;
 	const { ref, bounds } = useFlowViewport(zoom);
 	// Only trim the render list. Keep the full routes for arrow spacing and tracing.
 	const visibleLinks = useMemo(
@@ -330,7 +310,7 @@ export function FlowMap({
 					className="absolute left-0 top-0 origin-top-left"
 					style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}
 				>
-					{scene && <FocusGuides scene={scene} width={obstacle?.width ?? CARD_WIDTH} />}
+					{scene && <FocusGuides scene={scene} width={scene.cardWidth} />}
 					<FlowConnections
 						legend={legend}
 						filtering={!!entry}
@@ -377,6 +357,7 @@ export function FlowMap({
 						}),
 					)}
 				</div>
+				{children}
 				{group !== "none" &&
 					layout.bands
 						.filter((b) => !roadmap || !b.key)
@@ -393,12 +374,10 @@ export function FlowMap({
 }
 
 export function FlowMinimap({
-	visible,
 	viewport,
 	layout,
 	zoom,
 }: {
-	visible?: Set<string>;
 	viewport: RefObject<HTMLDivElement | null>;
 	layout: FlowLayout;
 	zoom: number;
@@ -445,11 +424,9 @@ export function FlowMinimap({
 				if (e.buttons === 1) navigate(e);
 			}}
 		>
-			{[...layout.positions]
-				.filter(([id]) => !visible || visible.has(id))
-				.map(([id, { x, y }]) => (
-					<rect key={id} x={x} y={y} width={CARD_WIDTH} height={CARD_HEIGHT} fill="var(--color-ink-3)" />
-				))}
+			{[...layout.positions].map(([id, { x, y }]) => (
+				<rect key={id} x={x} y={y} width={CARD_WIDTH} height={CARD_HEIGHT} fill="var(--color-ink-3)" />
+			))}
 			<rect
 				{...frame}
 				stroke="var(--color-accent-strong)"

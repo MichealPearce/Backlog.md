@@ -280,7 +280,7 @@ span.flow-card { cursor: default; }
 
 /* The expanded card uses the same left and right anchors as the routed node. */
 .flow-inspection > .flow-port {
-    top: clamp(14px, var(--port-y), 100% - 14px);
+    top: 50%;
     border-color: var(--color-accent-strong);
     /* Undo the detail panel's 1/1.5 scale for the shared map ports. */
     transform: translateY(-50%) scale(1.5);

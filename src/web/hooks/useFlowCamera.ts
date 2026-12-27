@@ -6,16 +6,6 @@ export interface CameraPosition {
 	top: number;
 }
 
-function center(view: HTMLElement, link: HTMLElement) {
-	const card = link.getBoundingClientRect();
-	const bounds = view.getBoundingClientRect();
-	const header = view.querySelector(".flow-head")?.clientHeight ?? 0;
-	return {
-		left: view.scrollLeft + card.left - bounds.left + (card.width - view.clientWidth) / 2,
-		top: view.scrollTop + card.top - bounds.top + (card.height - view.clientHeight - header) / 2,
-	};
-}
-
 export function useFlowCamera() {
 	const viewport = useRef<HTMLDivElement>(null);
 	const [frame, setFrame] = useState<{ zoom: number; scroll?: (view: HTMLDivElement) => void }>({ zoom: 1 });
@@ -46,26 +36,17 @@ export function useFlowCamera() {
 			},
 		});
 	}
-	function animate(value: number, destination?: HTMLElement | CameraPosition) {
+	function animate(value: number) {
 		if (animation.current) cancelAnimationFrame(animation.current);
 		const from = position();
 		const start = performance.now();
-		const duration = destination ? 260 : 170;
+		const duration = 170;
 		const end = Math.max(0.05, Math.min(3, value));
 		function tick(time: number) {
 			const t = time >= start + duration ? 1 : Math.max(0, (time - start) / duration);
 			const progress = 1 - (1 - t) ** 3;
 			const next = zoom + (end - zoom) * progress;
-			if (!destination) scale(next, undefined, undefined, from);
-			else
-				setFrame({
-					zoom: next,
-					scroll: (view) => {
-						const to = "zoom" in destination ? destination : center(view, destination);
-						view.scrollLeft = from.left + (to.left - from.left) * progress;
-						view.scrollTop = from.top + (to.top - from.top) * progress;
-					},
-				});
+			scale(next, undefined, undefined, from);
 			if (t < 1) animation.current = requestAnimationFrame(tick);
 		}
 		if (!window.requestAnimationFrame || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
@@ -139,21 +120,12 @@ export function useFlowCamera() {
 			},
 		});
 	}
-	function start() {
-		if (animation.current) cancelAnimationFrame(animation.current);
-		setFrame({ zoom: 1 });
-		if (viewport.current) {
-			viewport.current.scrollLeft = 0;
-			viewport.current.scrollTop = 0;
-		}
-	}
 	return {
 		viewport,
 		zoom,
 		jump,
 		animate,
 		position,
-		start,
 		pan: {
 			onPointerDown,
 			onPointerMove,

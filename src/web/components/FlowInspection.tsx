@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Task } from "../../types";
 import { BrowserAccessProvider, useBrowserAccess } from "../contexts/BrowserAccessContext";
 import { useI18n } from "../contexts/I18nContext";
-import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard } from "../lib/flow-routing";
+import type { ExpandedCard } from "../lib/flow-routing";
 import TaskTags from "./TaskTags";
 import OpenQuestionsMark from "./OpenQuestionsMark";
 import StoredDate from "./StoredDate";
@@ -14,6 +14,8 @@ interface Props {
 	project?: string;
 	state: string;
 	zoom: number;
+	centerX: number;
+	middle: number;
 	milestone?: string;
 	target: () => HTMLElement | undefined;
 	onBounds: React.Dispatch<React.SetStateAction<ExpandedCard | undefined>>;
@@ -36,6 +38,8 @@ function Details({
 	project,
 	state,
 	zoom,
+	centerX,
+	middle,
 	milestone,
 	target,
 	onBounds,
@@ -78,49 +82,31 @@ function Details({
 			box.focus({ preventScroll: true });
 		}
 	});
-	// Keep the detail card in the scrollable canvas. Its position is relative to
-	// the compact slot, so panning needs no scroll handler or route recalculation.
+	// The layout owns the center and ports. Measure only the content size in map units.
 	useLayoutEffect(() => {
 		const box = panel.current;
-		const link = target();
-		const view = link?.closest<HTMLElement>(".flow-scroll");
-		if (!box || !view || !link || !box.offsetWidth) return;
-		const place = () => {
-			const rect = link.getBoundingClientRect();
-			const bounds = view.getBoundingClientRect();
-			const header = view.querySelector(".flow-head")?.clientHeight ?? 0;
-			const x = rect.left - bounds.left + view.scrollLeft;
-			const y = rect.top - bounds.top + view.scrollTop;
-			// At the default inspection zoom the detail contents render at their native size.
-			const scale = zoom / 1.5;
-			box.style.zoom = String(scale);
+		const view = box?.closest<HTMLElement>(".flow-scroll");
+		if (!box || !view || !box.offsetWidth) return;
+		const measure = () => {
 			box.style.width = Math.min(hasSubtasks ? 378 : 345, Math.max(240, view.clientWidth - 28)) + "px";
-			box.style.maxHeight = Math.max(180, Math.min(540, view.clientHeight - header - 16)) + "px";
+			box.style.maxHeight = Math.max(180, Math.min(540, view.clientHeight - 16)) + "px";
 			const width = box.offsetWidth / 1.5;
 			const height = box.offsetHeight / 1.5;
-			const left = Math.max((CARD_WIDTH - width) / 2, 12 - x / zoom);
-			const top = Math.max((CARD_HEIGHT - height) / 2, 6 - (y - header) / zoom);
-			const portY = CARD_HEIGHT / 2 - top;
-			box.style.setProperty("--port-y", portY * 1.5 + "px");
-			box.style.left = (x + left * zoom) / scale + "px";
-			box.style.top = (y + top * zoom) / scale + "px";
-			if (!link.closest(".flow-node")) return;
+			box.style.left = (centerX - width / 2) * 1.5 + "px";
+			box.style.top = (middle - height / 2) * 1.5 + "px";
 			onBounds((previous) =>
-				previous?.id === task.id &&
-				previous.left === left &&
-				previous.top === top &&
-				previous.width === width &&
-				previous.height === height
+				previous?.id === task.id && previous.width === width && previous.height === height
 					? previous
-					: { id: task.id, left, top, width, height, portY },
+					: { id: task.id, width, height },
 			);
 		};
-		place();
-		const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : undefined;
-		observer?.observe(view);
-		observer?.observe(box);
-		return () => observer?.disconnect();
-	});
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(view);
+		observer.observe(box);
+		return () => observer.disconnect();
+	}, [task.id, hasSubtasks, centerX, middle, zoom, onBounds]);
 	function port(side: "left" | "right", label: string, ids?: Set<string>) {
 		if (!ids?.size) return null;
 		return (
@@ -147,6 +133,7 @@ function Details({
 			tabIndex={-1}
 			aria-label={task.title}
 			className="flow-inspection"
+			style={{ zoom: zoom / 1.5 }}
 			aria-current="true"
 		>
 			{port("left", t("common.dependencies"), parents)}
