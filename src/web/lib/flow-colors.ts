@@ -5,7 +5,7 @@ import type { FlowCard, FlowGraph } from "./flow-graph";
 import type { FlowLayout } from "./flow-layout";
 import type { BusLink } from "./flow-routing";
 
-export const lineModes = ["default", "readiness", "chain", "source", "destination", "status", "milestone"] as const;
+export const lineModes = ["status", "readiness", "chain", "source", "destination", "milestone", "default"] as const;
 export type LineMode = (typeof lineModes)[number] | "relationship";
 
 export const statusColors = {
@@ -124,7 +124,7 @@ export function flowLegend(
 			case "default":
 				if (link.returning) return { key: "back", label: t("flow.returnLines"), color: "var(--color-you)" };
 				if (layout.chain.has(link.from) && layout.chain.has(link.to))
-					return { key: "primary", label: t("flow.primary"), color: statusColors.active };
+					return { key: "primary", label: t("flow.lines.default"), color: statusColors.active };
 				return other;
 			case "relationship":
 				if ((steps.get(link.from) ?? 0) < 0)

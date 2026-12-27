@@ -438,6 +438,22 @@ describe("Tasks page layouts", () => {
 		expect(window.location.search).toBe("?done=hide");
 	});
 
+	it("groups Flow horizontally in workflow order with local steps and cross-status dependencies", async () => {
+		const { page, box, edges } = renderFlow([
+			createTask({ id: "task-1", title: "Prepare", status: "In Progress" }),
+			createTask({ id: "task-2", title: "Build", dependencies: ["task-1"] }),
+			createTask({ id: "task-3", title: "Ship", dependencies: ["task-2"] }),
+			createTask({ id: "task-4", title: "Review", status: "Done" }),
+		]);
+		expect(page.querySelector(".task-flow")?.getAttribute("data-lines")).toBe("status");
+		await setSelectValue(select(page, "Group by"), "status");
+		expect(search().get("group")).toBe("status");
+		expect([...page.querySelectorAll(".flow-head .flow-ribbon-label")].map(el => el.lastElementChild?.textContent)).toEqual(STATUSES);
+		expect([...page.querySelectorAll<HTMLElement>(".flow-column")].map(el => el.title)).toEqual(["Step 0", "Step 1", "Step 0", "Step 0"]);
+		expect(box("Build").top).toBe(box("Prepare").top);
+		expect(edges()).toEqual(["task-1>task-2", "task-2>task-3"]);
+	});
+
 	it("remembers display preferences across Flow visits without adding them to the link", async () => {
 		const { page } = renderFlow([
 			createTask({ id: "task-1", title: "Prepare" }),
@@ -461,7 +477,7 @@ describe("Tasks page layouts", () => {
 		expect(await revisit()).toEqual(["readiness", "true", true]);
 		await click(button(page, "View"));
 		await click(button(page, "Reset view"));
-		expect(await revisit()).toEqual(["default", "false", false]);
+		expect(await revisit()).toEqual(["status", "false", false]);
 	});
 
 	it("colors a chain through a status change, then restores the overview colors after focus", async () => {

@@ -1,3 +1,4 @@
+import { createStatusResolver } from "../../utils/terminal-status";
 import type { FlowCard, FlowGraph } from "./flow-graph";
 import { CARD_HEIGHT, CARD_WIDTH, type Point, routeBus } from "./flow-routing";
 
@@ -62,7 +63,7 @@ export function rankCards(cards: FlowCard[], graph: FlowGraph) {
 	return rank;
 }
 
-function milestoneRanks(bands: Band[], graph: FlowGraph, rank: Map<string, number>) {
+function horizontalRanks(bands: Band[], graph: FlowGraph, rank: Map<string, number>) {
 	let offset = 0;
 	const steps: number[] = [];
 	for (const band of bands) {
@@ -105,12 +106,17 @@ function primaryPath(cards: FlowCard[], rank: Map<string, number>, graph: FlowGr
 	return chain;
 }
 
+export function isHorizontalGroup(group: string) {
+	return group === "milestone" || group === "status";
+}
+
 export function layoutFlow(
 	graph: FlowGraph,
 	group: string,
 	closed: Set<string>,
 	recommended: string | null,
 	zoom: number,
+	statuses: string[],
 ) {
 	const stalled = graph.visible.filter((c) => c.node?.step === null);
 	const resolved = graph.visible.filter((c) => c.node?.step !== null);
@@ -126,15 +132,21 @@ export function layoutFlow(
 		independent.push(card);
 		return false;
 	});
-	const roadmap = group === "milestone";
+	const roadmap = isHorizontalGroup(group);
+	const resolveStatus = createStatusResolver(statuses);
+	const keyOf = (card: FlowCard) =>
+		group === "status" ? resolveStatus(card.task?.status ?? card.node?.status ?? "") : groupKey(card, group, graph);
 	const bands: Band[] = [];
-	for (const [key, cards] of Map.groupBy(connected, (card) => groupKey(card, group, graph))) {
+	for (const [key, cards] of Map.groupBy(connected, keyOf)) {
 		bands.push({ key, cards, closed: group !== "none" && closed.has(key), start: 0, size: 0 });
 	}
-	if (roadmap)
+	if (group === "status") {
+		const order = new Map(statuses.map((status, i) => [status, i]));
+		bands.sort((a, b) => (order.get(a.key) ?? statuses.length) - (order.get(b.key) ?? statuses.length));
+	} else if (group === "milestone")
 		bands.sort((a, b) => Number(!a.key) - Number(!b.key) || a.key.localeCompare(b.key, undefined, { numeric: true }));
 	const rank = rankCards(connected, graph);
-	const steps = roadmap ? milestoneRanks(bands, graph, rank) : [];
+	const steps = roadmap ? horizontalRanks(bands, graph, rank) : [];
 	const shown = bands.filter((b) => !b.closed).flatMap((b) => b.cards);
 	const chain = primaryPath(shown, rank, graph);
 	const count = Math.max(-1, ...rank.values()) + 1;

@@ -4,7 +4,7 @@ import type { Milestone } from "../../types";
 import { useI18n } from "../contexts/I18nContext";
 import { flowStatusSegments } from "../lib/flow-colors";
 import type { FlowCard } from "../lib/flow-graph";
-import { type FlowLayout, RIBBON } from "../lib/flow-layout";
+import { type FlowLayout, isHorizontalGroup, RIBBON } from "../lib/flow-layout";
 
 function StatusRing({ cards: column }: { cards: FlowCard[] }) {
 	const { t } = useI18n();
@@ -46,7 +46,7 @@ interface Props extends HeaderOptions {
 
 export default function FlowHeaders({ layout, zoom, focused, group, milestones, showProgress, toggle, children }: Props) {
 	const { t, tPlural } = useI18n();
-	const roadmap = group === "milestone";
+	const roadmap = isHorizontalGroup(group);
 	const height = layout.height * zoom;
 	const empty =
 		group === "milestone"
@@ -59,7 +59,7 @@ export default function FlowHeaders({ layout, zoom, focused, group, milestones, 
 	const numbered = roadmap || layout.columns.some((col) => col.cards.some((card) => card.node?.step !== col.step));
 	const ribbons = layout.bands.filter((b) => roadmap && b.key);
 	function ribbon(band: FlowLayout["bands"][number]) {
-		const label = band.key ? (roadmap ? getMilestoneLabel(band.key, milestones) : band.key) : empty;
+		const label = band.key ? (group === "milestone" ? getMilestoneLabel(band.key, milestones) : band.key) : empty;
 		const total = band.cards.filter((card) => !card.node?.outsideScope).length;
 		const done = band.cards.filter((c) => c.state === "done").length;
 		return (

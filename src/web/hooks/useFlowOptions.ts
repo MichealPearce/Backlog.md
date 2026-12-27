@@ -9,10 +9,10 @@ const storageKey = "backlog.flow.display";
 const defaults = {
 	mini: false,
 	legendOpen: false,
-	overviewMode: "default" as LineMode,
+	overviewMode: "status" as LineMode,
 	focusMode: "relationship" as LineMode,
 };
-export const flowGroups = ["none", "milestone", "assignee", "label", "priority", "parent"] as const;
+export const flowGroups = ["none", "milestone", "status", "assignee", "label", "priority", "parent"] as const;
 const graphDefaults = { group: "none", scope: "filtered" as DependencyScope, done: "dim" };
 
 export type GraphChange = Partial<typeof graphDefaults>;

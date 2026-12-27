@@ -10,7 +10,7 @@ import { layoutFocus } from "../lib/flow-focus";
 import FlowInspection from "./FlowInspection";
 import { useFlowCamera } from "../hooks/useFlowCamera";
 import { flowRecords, flowGraph, scopeRecords, type FlowCard } from "../lib/flow-graph";
-import { RIBBON, layoutFlow } from "../lib/flow-layout";
+import { RIBBON, isHorizontalGroup, layoutFlow } from "../lib/flow-layout";
 import { CARD_HEIGHT, CARD_WIDTH, type ExpandedCard } from "../lib/flow-routing";
 import AcceptanceCriteriaProgress from "./AcceptanceCriteriaProgress";
 import type { MenuAction } from "./ActionsMenu";
@@ -77,8 +77,8 @@ export default function TaskFlowView({
 	const overviewGraph = useMemo(() => flowGraph(shown, folded, hidden), [shown, folded, hidden]);
 	const overviewZoom = group === "none" ? 1 : (navigation.originZoom ?? zoom);
 	const overview = useMemo(
-		() => layoutFlow(overviewGraph, group, closed, recommendedId, overviewZoom),
-		[overviewGraph, group, closed, recommendedId, overviewZoom],
+		() => layoutFlow(overviewGraph, group, closed, recommendedId, overviewZoom, statuses),
+		[overviewGraph, group, closed, recommendedId, overviewZoom, statuses],
 	);
 	const graph = useMemo(
 		() => (focus && (folded.size || hidden.size) ? flowGraph(records, new Set()) : overviewGraph),
@@ -297,7 +297,7 @@ export default function TaskFlowView({
 		const view = viewport.current;
 		if (!view) return;
 		const header = view.querySelector(".flow-head")?.clientHeight ?? 0;
-		const rows = group === "none" ? 0 : group === "milestone" ? Number(!!noMilestone) : layout.bands.length;
+		const rows = group === "none" ? 0 : isHorizontalGroup(group) ? Number(!!noMilestone) : layout.bands.length;
 		const fixed = rows * RIBBON;
 		const scalable = layout.height - fixed / zoom;
 		const remaining = view.clientHeight - header - fixed;
@@ -407,7 +407,7 @@ export default function TaskFlowView({
 							headers={{
 								group: scene ? "none" : group,
 								milestones,
-								showProgress: done !== "hide",
+								showProgress: group !== "status" && done !== "hide",
 								toggle: (key) => setClosed(toggle(closed, key)),
 							}}
 							scene={scene}
