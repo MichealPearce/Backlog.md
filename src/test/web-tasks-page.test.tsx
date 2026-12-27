@@ -4,10 +4,14 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { withReadiness } from "../core/task-detail.ts";
+import { toTaskDetail, withReadiness } from "../core/task-detail.ts";
 import type { Milestone, Task } from "../types/index.ts";
 import MilestonesPage from "../web/components/MilestonesPage.tsx";
 import TasksPage from "../web/components/TasksPage.tsx";
+import { statusColors } from "../web/lib/flow-colors";
+import { layoutFocus } from "../web/lib/flow-focus";
+import { flowGraph, flowRecords } from "../web/lib/flow-graph";
+import { busArrows, rounded } from "../web/lib/flow-routing";
 import { apiClient } from "../web/lib/api.ts";
 import type { TaskLayout } from "../web/lib/task-view.ts";
 import { pinTimeZone } from "./pin-timezone.ts";
@@ -255,6 +259,58 @@ describe("Tasks page layouts", () => {
 		expect(window.location.search).toBe(query);
 	});
 
+	it("limits overview dependencies to the selected scope without changing readiness or counts", async () => {
+		const tasks = [
+			createTask({ id: "task-1", title: "Start", milestone: "m-1" }),
+			createTask({ id: "task-2", title: "Prepare", milestone: "m-1", dependencies: ["task-1"] }),
+			createTask({ id: "task-3", title: "Build", milestone: "m-2", dependencies: ["task-2"] }),
+			createTask({ id: "task-4", title: "Ship", milestone: "m-2", dependencies: ["task-2", "task-3"] }),
+		];
+		const page = renderPage("/flow?milestone=m-2", {
+			tasks: withReadiness(tasks, { tasks, statuses: STATUSES, archivedTasks: [] }).map(taskRow),
+		});
+		const ids = () => [...page.querySelectorAll<HTMLElement>(".flow-item")].map((e) => e.dataset.flowId).sort();
+		const counts = () => page.querySelector(".flow-counts [role=img]")?.getAttribute("aria-label");
+		const rings = () => [...page.querySelectorAll(".flow-ring")].map((e) => e.textContent);
+		expect(ids()).toEqual(["task-3", "task-4"]);
+		expect(counts()).toContain("Waiting: 2");
+		expect(page.querySelector<HTMLElement>(".flow-column")?.title).toBe("Step 0");
+		expect(page.querySelectorAll(".flow-column")).toHaveLength(2);
+		expect(button(page, "Dependencies · task-3").textContent).toBe("+1");
+		expect(button(page, "Dependencies · task-4").textContent).toBe("1+1");
+		await click(button(page, "Dependencies · task-3"));
+		const outside = page.querySelector<HTMLButtonElement>(".flow-relations > button")!;
+		expect(outside.textContent).toContain("Prepare");
+		const fetchTask = apiClient.fetchTask;
+		apiClient.fetchTask = async (id) => toTaskDetail(tasks.find((task) => task.id === id)!, { tasks, statuses: STATUSES, archivedTasks: [] });
+		try {
+			await click(outside);
+			const detail = page.querySelector(".flow-inspection")!;
+			expect(detail.getAttribute("data-flow-id")).toBe("task-2");
+			expect(detail.textContent).toContain("Outside filter");
+			await act(async () => { detail.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+			expect(ids()).toEqual(["task-3", "task-4"]);
+		} finally {
+			apiClient.fetchTask = fetchTask;
+		}
+		await click(button(page, "View"));
+		expect(button(page, "Filtered only").getAttribute("aria-pressed")).toBe("true");
+		await click(button(page, "Direct blockers"));
+		expect(search().get("scope")).toBe("direct");
+		expect(ids()).toEqual(["task-2", "task-3", "task-4"]);
+		expect(button(page, "Dependencies · task-2").textContent).toBe("+1");
+		expect(rings()).toEqual(["1", "1"]);
+		await click(button(page, "Full chain"));
+		expect(ids()).toEqual(["task-1", "task-2", "task-3", "task-4"]);
+		expect(counts()).toContain("Waiting: 2");
+		expect(counts()).not.toContain("Ready");
+		expect(rings()).toEqual(["1", "1"]);
+		expect(page.querySelector(".flow-port[data-hidden]")).toBeNull();
+		await click(button(page, "Filtered only"));
+		expect(ids()).toEqual(["task-3", "task-4"]);
+		expect(window.location.search).toBe("?milestone=m-2");
+	});
+
 	it("traces an outside blocker in milestone Flow and selects the newly ready task when the blocker finishes", async () => {
 		const start = createTask({
 			id: "task-1", title: "Prepare", milestone: "m-1", status: "In Progress",
@@ -273,26 +329,440 @@ describe("Tasks page layouts", () => {
 		const container = renderPage("/tasks?milestone=m-2", data([start, finish]));
 		await click(layoutLink(container, "Flow"));
 		expect(window.location.search).toBe("?milestone=m-2");
+		await click(button(container, "View"));
+		await click(button(container, "Full chain"));
+		await click(button(container, "View"));
 		expect(container.textContent).toContain("Outside filter");
-		const ship = () => Array.from(container.querySelectorAll("button")).find((item) => item.textContent?.includes("Ship"));
+		const ship = () => container.querySelector<HTMLAnchorElement>('a[aria-label="Open task-2: Ship"]');
 		const target = ship();
 		if (!target) throw new Error("Missing dependent");
-		const blocker = container.querySelector('button[title="Prepare"]');
+		const blocker = container.querySelector('a[aria-label="Open task-1: Prepare"]');
 		expect(blocker?.querySelector('[role="progressbar"]')?.textContent).toBe("1/2");
 		expect(blocker?.querySelector('[aria-label="now priority"]')).toBeTruthy();
+		expect(blocker?.querySelector('[aria-label="1 open question"]')).toBeTruthy();
+		expect(blocker?.getAttribute("title")).toContain("@alice, @bob");
 		expect(target.querySelector('[role="progressbar"]')).toBeNull();
-		await click(target);
-		expect(container.textContent).not.toContain("@alice");
-		await click(button(container, "Show blocker"));
-		const selectedId = () => idOf(container.querySelector("a[aria-label^='Open ']")?.getAttribute("aria-label") ?? null);
-		expect(selectedId()).toBe(start.id);
-		expect(container.textContent).toContain("@alice, @bob");
-		expect(container.querySelector('[aria-label="1 open question"]')).toBeTruthy();
-
+		await click(container.querySelector('[aria-label="Dependencies · task-2"]')!);
+		await click(button(container, "task-1 · Prepare"));
+		expect(search().has("task")).toBe(false);
+		expect(blocker?.getAttribute("aria-current")).toBe("true");
+		const fetchTask = apiClient.fetchTask;
+		apiClient.fetchTask = async (id) => toTaskDetail(id === start.id ? start : finish, { tasks: [start, finish], archivedTasks: [], statuses: STATUSES });
+		try {
+			await click(target);
+			expect(search().has("task")).toBe(false);
+			expect(container.querySelector(".flow-inspection")?.textContent).toContain("Ship");
+			expect(container.querySelector(".flow-inspection section")).toBeNull();
+			await click(container.querySelector('.flow-inspection [data-side="left"]')!);
+			expect(container.querySelector(".flow-inspection")?.textContent).toContain("Build");
+			await click(container.querySelector('.flow-inspection [data-side="right"]')!);
+			expect(container.querySelector(".flow-inspection a")?.textContent).toBe("Open");
+			await click(container.querySelector(".flow-inspection a")!);
+		} finally {
+			apiClient.fetchTask = fetchTask;
+		}
+		expect(window.location.pathname).toBe("/flow");
+		expect(search().get("task")).toBe(finish.id);
+		expect(search().get("milestone")).toBe("m-2");
+		expect(container.querySelector(".flow-inspection")?.getAttribute("data-flow-id")).toBe(finish.id);
+		await act(async () => { window.history.back(); });
+		await waitFor(() => !search().has("task"));
 		renderTaskRoutes(data([{ ...start, status: "Done" }, finish]));
 		expect(container.textContent).not.toContain("Prepare");
-		expect(ship()?.getAttribute("aria-pressed")).toBe("true");
-		expect(selectedId()).toBe(finish.id);
+		expect(ship()?.getAttribute("aria-current")).toBe("true");
+	});
+
+	function renderFlow(tasks: Task[]) {
+		const ready = withReadiness(tasks, { tasks, archivedTasks: [], statuses: STATUSES });
+		const page = renderPage("/flow", { tasks: ready });
+		const card = (title: string) => page.querySelector<HTMLAnchorElement>(`a[aria-label$=": ${title}"]`);
+		const box = (title: string) => card(title)!.closest<HTMLElement>(".flow-node")!.style;
+		const edges = () => [...page.querySelectorAll<SVGPathElement>("path[data-from]")]
+			.map(({ dataset }) => `${dataset.from}>${dataset.to}`).sort();
+		const escape = () => act(async () => {
+			page.querySelector(".flow-inspection")!.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		});
+		return { page, card, box, edges, escape };
+	}
+
+	it("restores a shared Flow focus and resets only Flow settings", async () => {
+		const tasks = [
+			createTask({ id: "task-1", title: "Prepare", milestone: "m-1" }),
+			createTask({ id: "task-2", title: "Ship", milestone: "m-2", dependencies: ["task-1"] }),
+		];
+		const filters = "?milestone=m-2&view=compact";
+		const page = renderPage("/flow" + filters + "&scope=full&group=priority&done=show&focus=task-2&direction=up&depth=all", {
+			tasks: withReadiness(tasks, { tasks, statuses: STATUSES, archivedTasks: [] }),
+		});
+		expect(page.querySelector(".flow-inspection")?.getAttribute("data-flow-id")).toBe("task-2");
+		expect(comboboxValue(select(page, "Depth"))).toBe("Infinity");
+		expect(comboboxValue(select(page, "Direction"))).toBe("up");
+		await setSelectValue(select(page, "Depth"), "2");
+		await setSelectValue(select(page, "Direction"), "both");
+		expect(search().get("depth")).toBe("2");
+		expect(search().has("direction")).toBe(false);
+		await click(button(page, "task-2 ×"));
+		expect(window.location.search).toBe(filters + "&scope=full&group=priority&done=show");
+		expect(comboboxValue(select(page, "Group by"))).toBe("priority");
+		await setSelectValue(select(page, "Group by"), "assignee");
+		expect(search().get("group")).toBe("assignee");
+		await click(button(page, "View"));
+		await click(button(page, "Reset view"));
+		expect(window.location.search).toBe(filters);
+		expect(comboboxValue(select(page, "Group by"))).toBe("none");
+		expect(page.querySelectorAll(".flow-item")).toHaveLength(1);
+	});
+
+	it("keeps Flow focus through visibility changes unless the focused task is hidden", async () => {
+		const { page, card } = renderFlow([
+			createTask({ id: "task-1", title: "Prepare", status: "Done" }),
+			createTask({ id: "task-2", title: "Ship", dependencies: ["task-1"] }),
+		]);
+		await click(card("Ship")!);
+		await setSelectValue(select(page, "Depth"), "2");
+		await setSelectValue(select(page, "Direction"), "up");
+		await click(button(page, "View"));
+		for (const mode of ["Show", "Hide", "Dim"]) {
+			await click(button(page, mode));
+			expect(page.querySelector(".flow-inspection")?.getAttribute("data-flow-id")).toBe("task-2");
+			expect(search().get("depth")).toBe("2");
+			expect(search().get("direction")).toBe("up");
+			expect(!!card("Prepare")).toBe(mode !== "Hide");
+		}
+		await click(button(page, "View"));
+		await click(card("Prepare")!);
+		expect(search().get("focus")).toBe("task-1");
+		await click(button(page, "View"));
+		await click(button(page, "Hide"));
+		expect(page.querySelector(".flow-inspection")).toBeNull();
+		expect(window.location.search).toBe("?done=hide");
+	});
+
+	it("groups Flow horizontally in workflow order with local steps and cross-status dependencies", async () => {
+		const { page, box, edges } = renderFlow([
+			createTask({ id: "task-1", title: "Prepare", status: "In Progress" }),
+			createTask({ id: "task-2", title: "Build", dependencies: ["task-1"] }),
+			createTask({ id: "task-3", title: "Ship", dependencies: ["task-2"] }),
+			createTask({ id: "task-4", title: "Review", status: "Done" }),
+		]);
+		expect(page.querySelector(".task-flow")?.getAttribute("data-lines")).toBe("status");
+		await setSelectValue(select(page, "Group by"), "status");
+		expect(search().get("group")).toBe("status");
+		expect([...page.querySelectorAll(".flow-head .flow-ribbon-label")].map(el => el.lastElementChild?.textContent)).toEqual(STATUSES);
+		expect([...page.querySelectorAll<HTMLElement>(".flow-column")].map(el => el.title)).toEqual(["Step 0", "Step 1", "Step 0", "Step 0"]);
+		expect(box("Build").top).toBe(box("Prepare").top);
+		expect(edges()).toEqual(["task-1>task-2", "task-2>task-3"]);
+	});
+
+	it("remembers display preferences across Flow visits without adding them to the link", async () => {
+		const { page } = renderFlow([
+			createTask({ id: "task-1", title: "Prepare" }),
+			createTask({ id: "task-2", title: "Ship", dependencies: ["task-1"] }),
+		]);
+		await click(button(page, "View"));
+		await click(button(page, "Readiness"));
+		await click(button(page, "Minimap"));
+		await click(button(page, "View"));
+		await click(page.querySelector(".flow-legend [aria-expanded]")!);
+		expect(window.location.search).toBe("");
+		async function revisit() {
+			await click(layoutLink(page, "List"));
+			await click(layoutLink(page, "Flow"));
+			return [
+				page.querySelector(".task-flow")?.getAttribute("data-lines"),
+				page.querySelector(".flow-legend")?.getAttribute("data-open"),
+				!!page.querySelector(".flow-mini"),
+			];
+		}
+		expect(await revisit()).toEqual(["readiness", "true", true]);
+		await click(button(page, "View"));
+		await click(button(page, "Reset view"));
+		expect(await revisit()).toEqual(["status", "false", false]);
+	});
+
+	it("colors a chain through a status change, then restores the overview colors after focus", async () => {
+		const { page, card, escape } = renderFlow([
+			createTask({ id: "TASK-1", title: "Start", status: "In Progress" }),
+			createTask({ id: "TASK-2", title: "Middle", dependencies: ["TASK-1"] }),
+			createTask({ id: "TASK-3", title: "Split", dependencies: ["TASK-2"] }),
+			createTask({ id: "TASK-4", title: "East", dependencies: ["TASK-3"] }),
+			createTask({ id: "TASK-5", title: "West", dependencies: ["TASK-3"] }),
+		]);
+		const route = (id: number) => page.querySelector(`path[data-to="TASK-${id}"]`)!;
+		const color = (id: number) => route(id).getAttribute("stroke");
+		const routes = () => [...page.querySelectorAll("path[data-from]")].map((path) => path.getAttribute("d")).sort();
+		const initial = routes();
+		await click(button(page, "View"));
+		await click(button(page, "Readiness"));
+		const blocked = color(3);
+		expect(color(2)).toBe(statusColors.active);
+		expect(blocked).toBeTruthy();
+		expect(blocked).not.toBe(statusColors.active);
+		await click(button(page, "Dependency chain"));
+		expect(color(2)).toBe(color(3));
+		expect(color(4)).not.toBe(color(5));
+		expect(routes()).toEqual(initial);
+		await click(button(page, "View"));
+		await click(page.querySelector(".flow-legend [aria-expanded]")!);
+		const swatches = [...page.querySelectorAll<HTMLElement>(".flow-legend-entry .flow-swatch")].map((s) => s.style.background);
+		for (const id of [2, 3, 4, 5]) expect(swatches).toContain(color(id)!);
+		const chain = [...page.querySelectorAll(".flow-legend-entry")].find((item) => item.textContent?.includes("TASK-1"))!;
+		await click(chain);
+		expect(chain.getAttribute("aria-pressed")).toBe("true");
+		const opacity = (id: number) => Number(route(id).getAttribute("opacity"));
+		expect(opacity(2)).toBe(opacity(3));
+		expect(opacity(4)).toBeGreaterThan(0);
+		expect(opacity(4)).toBeLessThan(opacity(2));
+		await click(chain);
+		expect(chain.getAttribute("aria-pressed")).toBe("false");
+		await click(chain);
+		await click(card("Middle")!);
+		expect(page.querySelector(".flow-legend-entry[aria-pressed=true]")).toBeNull();
+		expect(page.querySelector(".flow-legend")?.textContent).toContain("Dependencies");
+		expect(color(2)).toBe(blocked);
+		expect(color(3)).toBe(statusColors.done);
+		await escape();
+		expect(color(2)).toBe(color(3));
+		expect(routes()).toEqual(initial);
+	});
+
+	it("keeps a crossing dependency visible between offscreen tasks while panning Flow", async () => {
+		const tasks = Array.from({ length: 16 }, (_, i) =>
+			createTask({
+				id: `TASK-${i + 1}`,
+				title: `Step ${i + 1}`,
+				dependencies: i === 0 ? [] : i === 15 ? ["TASK-15", "TASK-2"] : [`TASK-${i}`],
+			}),
+		);
+		const { page } = renderFlow(tasks);
+		const view = page.querySelector<HTMLElement>(".flow-scroll")!;
+		const map = page.querySelector<HTMLElement>(".flow-lines")!.parentElement!;
+		const route = () => map.querySelector('path[data-from="TASK-2"][data-to="TASK-16"]')?.getAttribute("d");
+		const initial = route();
+		expect(initial).toBeTruthy();
+		const rect = view.getBoundingClientRect();
+		view.getBoundingClientRect = () => ({ ...rect, left: 0, top: 0, width: 640, height: 480 });
+		async function pan(offset: number) {
+			map.getBoundingClientRect = () => ({ ...rect, left: -offset, top: 0 });
+			await act(async () => {
+				view.dispatchEvent(new window.Event("scroll"));
+			});
+		}
+		await pan(1500);
+		expect(map.querySelector('[data-flow-id="TASK-2"]')).toBeNull();
+		expect(map.querySelector('[data-flow-id="TASK-16"]')).toBeNull();
+		expect(route()).toBe(initial);
+		await pan(0);
+		expect(map.querySelector('[data-flow-id="TASK-2"]')).toBeTruthy();
+		expect(route()).toBe(initial);
+	});
+
+	it("draws only edges traversed in the selected direction and depth, preserving the full triangle on Escape", async () => {
+		const { page, card, edges, escape } = renderFlow([
+			createTask({ id: "task-1", title: "Reserve" }),
+			createTask({ id: "task-2", title: "Release", dependencies: ["task-1"] }),
+			createTask({ id: "task-3", title: "Quote", dependencies: ["task-1", "task-2"] }),
+		]);
+		const all = ["task-1>task-2", "task-1>task-3", "task-2>task-3"];
+		expect(edges()).toEqual(all);
+		await click(card("Release")!);
+		expect(edges()).toEqual(["task-1>task-2", "task-2>task-3"]);
+		await setSelectValue(select(page, "Depth"), "2");
+		expect(edges()).toEqual(["task-1>task-2", "task-2>task-3"]);
+		await setSelectValue(select(page, "Direction"), "up");
+		expect(edges()).toEqual(["task-1>task-2"]);
+		await click(card("Reserve")!);
+		await setSelectValue(select(page, "Direction"), "down");
+		expect(edges()).toEqual(all);
+		await setSelectValue(select(page, "Depth"), "1");
+		expect(edges()).toEqual(["task-1>task-2", "task-1>task-3"]);
+		await escape();
+		expect(edges()).toEqual(all);
+	});
+
+	const breakfast = [
+		createTask({ id: "TASK-1", title: "Breakfast", dependencies: ["TASK-2", "TASK-3", "TASK-4"] }),
+		createTask({ id: "TASK-2", title: "Seat", parentTaskId: "TASK-1" }),
+		createTask({ id: "TASK-3", title: "Eat", parentTaskId: "TASK-1" }),
+		createTask({ id: "TASK-4", title: "Kitchen" }),
+	];
+
+	it("draws one arrow on a short family link from either focus direction", () => {
+		const ready = withReadiness(breakfast, { tasks: breakfast, archivedTasks: [], statuses: STATUSES });
+		const { cards } = flowRecords(ready, ready, STATUSES, [], []);
+		const graph = flowGraph(cards, new Set());
+		const focus = (id: string) => layoutFocus(graph, { id, direction: "both", depth: 1 }, 210).layout.links;
+		const family = focus("TASK-1").filter((edge) => edge.from !== "TASK-4");
+		const straight = family.find((edge) => edge.from === "TASK-2")!;
+		expect(straight.segments).toHaveLength(1);
+		expect(straight.segments[0]?.vertical).toBe(true);
+		expect(family.find((edge) => edge.from === "TASK-3")?.points.at(-1)).toEqual(straight.points.at(-1));
+		for (const link of [straight, ...focus("TASK-2")]) {
+			expect(link.line).toBe(rounded(link.points).line);
+			for (const zoom of [0.7, 1, 1.5, 2]) {
+				for (const traced of [false, true]) {
+					expect(busArrows([link], zoom, traced).map((a) => a.angle)).toEqual([-90]);
+				}
+			}
+		}
+	});
+
+	it("counts blocking children only on their vertical branch", async () => {
+		const { page, card, edges } = renderFlow(breakfast);
+		await click(card("Breakfast")!);
+		expect(page.querySelector(".flow-family-links")).toBeNull();
+		expect(page.querySelector(".flow-inspection .flow-port")?.textContent).toBe("1");
+		expect(edges()).toEqual(["TASK-2>TASK-1", "TASK-3>TASK-1", "TASK-4>TASK-1"]);
+		await click(card("Seat")!);
+		expect(page.querySelector(".flow-stem")).toBeNull();
+		expect(page.querySelector(".flow-inspection .flow-port")).toBeNull();
+		expect(edges()).toEqual(["TASK-2>TASK-1"]);
+	});
+
+	it("shows a sibling dependency in focus even when neither child depends on the parent", async () => {
+		const { page, card, box, edges } = renderFlow([
+			createTask({ id: "TASK-1", title: "Calculate prices" }),
+			createTask({ id: "TASK-2", title: "Round", parentTaskId: "TASK-1", dependencies: ["TASK-3"] }),
+			createTask({ id: "TASK-3", title: "Discount", parentTaskId: "TASK-1" }),
+		]);
+		await click(card("Calculate prices")!);
+		expect(parseFloat(box("Discount").left)).toBeLessThan(parseFloat(box("Round").left));
+		expect(box("Discount").top).toBe(box("Round").top);
+		const parent = box("Calculate prices");
+		expect(parseFloat(box("Round").top)).toBeGreaterThan(parseFloat(parent.top) + parseFloat(parent.height));
+		expect(page.querySelector(".flow-family-links")).toBeTruthy();
+		expect(edges()).toEqual(["TASK-3>TASK-2"]);
+		expect(page.querySelector(".flow-inspection .flow-port")).toBeNull();
+		await setSelectValue(select(page, "Direction"), "up");
+		expect(edges()).toEqual(["TASK-3>TASK-2"]);
+	});
+
+	it("keeps normal cards and distinct hierarchy branches for mixed sibling chains", async () => {
+		const { page, card, box, edges } = renderFlow([
+			createTask({ id: "TASK-1", title: "Ticketing" }),
+			createTask({ id: "TASK-2", title: "Prices", parentTaskId: "TASK-1", dependencies: ["TASK-3"] }),
+			createTask({ id: "TASK-3", title: "Products" }),
+			createTask({ id: "TASK-4", title: "Quote", dependencies: ["TASK-2"] }),
+			createTask({ id: "TASK-5", title: "Base", parentTaskId: "TASK-2" }),
+			createTask({ id: "TASK-6", title: "Tax", parentTaskId: "TASK-2", dependencies: ["TASK-5"] }),
+			createTask({ id: "TASK-7", title: "Fee", parentTaskId: "TASK-2", dependencies: ["TASK-5"] }),
+			createTask({ id: "TASK-8", title: "Total", parentTaskId: "TASK-2", dependencies: ["TASK-6", "TASK-7"] }),
+			createTask({ id: "TASK-9", title: "Currency", parentTaskId: "TASK-2" }),
+		]);
+		await click(card("Prices")!);
+		const normal = box("Products");
+		for (const name of ["Ticketing", "Base", "Tax", "Fee", "Total", "Currency"]) {
+			expect(box(name).width).toBe(normal.width);
+			expect(box(name).height).toBe(normal.height);
+		}
+		expect(page.querySelector(".flow-stem")).toBeTruthy();
+		expect(page.querySelectorAll(".flow-family-links path")).toHaveLength(4);
+		expect(box("Base").left).toBe(box("Currency").left);
+		expect(box("Tax").left).toBe(box("Fee").left);
+		expect(parseFloat(box("Tax").left)).toBeGreaterThan(parseFloat(box("Base").left));
+		expect(parseFloat(box("Total").left)).toBeGreaterThan(parseFloat(box("Tax").left));
+		expect(Math.abs(parseFloat(box("Tax").top) - parseFloat(box("Fee").top))).toBeGreaterThan(parseFloat(normal.height));
+		expect(edges()).toEqual(["TASK-2>TASK-4", "TASK-3>TASK-2", "TASK-5>TASK-6", "TASK-5>TASK-7", "TASK-6>TASK-8", "TASK-7>TASK-8"]);
+		expect(page.querySelector('[data-from="TASK-9"], [data-to="TASK-9"]')).toBeNull();
+	});
+
+	it("places the family vertically and dependencies horizontally, restoring the overview on Escape", async () => {
+		const { page, card, box, edges, escape } = renderFlow([
+			createTask({ id: "TASK-1", title: "Parent" }),
+			createTask({ id: "TASK-2", title: "First", parentTaskId: "TASK-1" }),
+			createTask({ id: "TASK-3", title: "Second", parentTaskId: "TASK-1" }),
+			createTask({ id: "TASK-4", title: "Other", dependencies: ["TASK-1"] }),
+			createTask({ id: "TASK-5", title: "Nested", parentTaskId: "TASK-2" }),
+		]);
+		const positions = () => [...page.querySelectorAll<HTMLElement>(".flow-node")].map(node => [node.style.left, node.style.top]);
+		const before = positions();
+		await click(card("Parent")!);
+		expect(box("First").left).toBe(box("Parent").left);
+		expect(parseFloat(box("First").top)).toBeGreaterThan(parseFloat(box("Parent").top));
+		expect(parseFloat(box("Other").left)).toBeGreaterThan(parseFloat(box("Parent").left));
+		expect(edges()).toEqual(["TASK-1>TASK-4"]);
+		expect(card("First")!.textContent).not.toContain("Subtask of TASK-1");
+		expect(card("First")!.getAttribute("aria-label")).toContain("Subtask of TASK-1");
+		expect(page.querySelectorAll('[data-relationship="child"]')).toHaveLength(2);
+		expect(card("Other")!.closest(".flow-item")?.hasAttribute("data-relationship")).toBe(false);
+		const axes = () => [...page.querySelectorAll(".flow-axis")].map(axis => axis.textContent);
+		expect(axes()).toContain("Subtasks 2");
+		expect(axes()).not.toContain("Parent");
+		expect(page.querySelector(".flow-inspection")?.textContent).not.toContain("Subtasks");
+		expect(card("Other")!.closest(".flow-item")?.getAttribute("data-dim")).toBe("false");
+		await setSelectValue(select(page, "Direction"), "up");
+		expect(card("Other")).toBeNull();
+		await click(card("First")!);
+		expect(card("Nested")!.closest(".flow-item")?.getAttribute("data-relationship")).toBe("child");
+		expect(parseFloat(box("Parent").top)).toBeLessThan(parseFloat(box("First").top));
+		expect(edges()).toEqual([]);
+		expect(axes()).toContain("Parent");
+		expect(axes()).toContain("Subtasks 1");
+		expect(card("Parent")!.textContent).not.toContain("↰");
+		expect(card("Parent")!.closest(".flow-item")?.querySelector(".flow-branch")).toBeNull();
+		expect(box("Parent").height).toBe(box("Nested").height);
+		expect(card("Parent")!.getAttribute("aria-label")).toContain("Parent ·");
+		await escape();
+		expect(positions()).toEqual(before);
+	});
+
+	it("explores folded dependencies and completed work without changing the readiness snapshot", async () => {
+		const { page, card, box, escape } = renderFlow([
+			createTask({ title: "Setup", status: "Done", milestone: "m-1" }),
+			createTask({ id: "task-2", title: "Delivery", milestone: "m-2", labels: ["payments"], dueDate: "2026-12-30" }),
+			createTask({ id: "task-2.1", title: "Implement", parentTaskId: "task-2", dependencies: ["task-1"] }),
+			createTask({ id: "task-3", title: "Publish", dependencies: ["task-2.1"], milestone: "m-2" }),
+		]);
+		expect(card("Setup")?.closest(".flow-item")?.getAttribute("data-dim")).toBe("true");
+		await click(button(page, "View"));
+		await click(button(page, "Hide"));
+		expect(card("Setup")).toBeNull();
+		await click(button(page, "Show"));
+		await click(button(page, "View"));
+		await setSelectValue(select(page, "Group by"), "milestone");
+		expect(card("Setup")).toBeTruthy();
+		expect(page.textContent).toContain("No milestone");
+		await click(button(page, "View"));
+		await click(button(page, "Collapse all"));
+		expect(card("Implement")).toBeNull();
+		const coordinates = (title: string) => [box(title).left, box(title).top];
+		const concealed = (title: string) => card(title)?.closest<HTMLElement>(".flow-item")?.style.visibility === "hidden";
+		const before = coordinates("Publish");
+		expect(before.every(Boolean)).toBe(true);
+		expect([...page.querySelectorAll("button")].some((item) => item.textContent === "Focus")).toBe(false);
+		await click(button(page, "Full screen"));
+		await click(card("Delivery")!);
+		expect(concealed("Delivery")).toBe(true);
+		expect(page.querySelector(".flow-inspection h3")?.textContent).toBe("Delivery");
+		expect(page.querySelector(".flow-inspection")?.textContent).toContain("payments");
+		expect([...page.querySelectorAll(".flow-axis")].map(axis => axis.textContent)).toContain("Subtasks 1");
+		expect(page.querySelector(".flow-inspection")?.textContent).toContain("Due");
+		expect(card("Implement")).toBeTruthy();
+		expect(card("Publish")).toBeNull();
+		await click(card("Implement")!);
+		expect(card("Setup")).toBeTruthy();
+		expect(card("Publish")).toBeTruthy();
+		await setSelectValue(select(page, "Direction"), "up");
+		expect(card("Publish")).toBeNull();
+		await click(card("Setup")!);
+		await setSelectValue(select(page, "Direction"), "both");
+		expect(card("Publish")).toBeNull();
+		await setSelectValue(select(page, "Depth"), "2");
+		expect(card("Publish")).toBeTruthy();
+		await escape();
+		expect(page.querySelector(".flow-inspection")).toBeNull();
+		expect(page.querySelector('[aria-label="Direction"]')).toBeNull();
+		await act(async () => {
+			button(page, "Exit full screen").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+		});
+		expect(button(page, "Full screen")).toBeTruthy();
+		expect(concealed("Delivery")).toBe(false);
+		expect(card("Implement")).toBeNull();
+		expect(coordinates("Publish")).toEqual(before);
+		await click(button(page, "View"));
+		await click(button(page, "Expand one level"));
+		expect(card("Implement")).toBeTruthy();
+		expect(page.querySelector(".flow-counts [role=img]")?.getAttribute("aria-label")).toContain("Ready: 2");
 	});
 
 	it("does not attribute progress or an assignee to an ambiguous Flow task", () => {
@@ -313,6 +783,7 @@ describe("Tasks page layouts", () => {
 		const page = renderPage("/flow?assignee=alice", {
 			tasks: withReadiness(TASKS, { tasks: TASKS, archivedTasks: [], statuses: STATUSES }),
 		});
+		await click(page.querySelector<HTMLButtonElement>("button[aria-controls='task-filters']")!);
 		const milestone = () => select(page, "Filter by milestone");
 		await setSelectValue(milestone(), "__none");
 

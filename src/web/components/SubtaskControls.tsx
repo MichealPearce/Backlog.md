@@ -51,7 +51,7 @@ function stopping(action: () => void) {
 }
 
 /** A stem with two branches, each ending in a subtask. One path, as rows of a large list draw many of them. */
-function SubtasksIcon() {
+export function SubtasksIcon() {
 	return (
 		<svg viewBox="0 0 16 16" className="size-[13px] shrink-0" aria-hidden="true">
 			<path

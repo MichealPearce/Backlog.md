@@ -1,0 +1,172 @@
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Task } from "../../types";
+import { BrowserAccessProvider, useBrowserAccess } from "../contexts/BrowserAccessContext";
+import { useI18n } from "../contexts/I18nContext";
+import type { ExpandedCard } from "../lib/flow-routing";
+import TaskTags from "./TaskTags";
+import OpenQuestionsMark from "./OpenQuestionsMark";
+import StoredDate from "./StoredDate";
+import TaskLink from "./TaskLink";
+import { Button } from "./ui";
+
+interface Props {
+	task: Task;
+	project?: string;
+	state: string;
+	outsideScope?: boolean;
+	zoom: number;
+	centerX: number;
+	middle: number;
+	milestone?: string;
+	target: () => HTMLElement | undefined;
+	onBounds: React.Dispatch<React.SetStateAction<ExpandedCard | undefined>>;
+	ports: ReactNode;
+	dateFormat?: string;
+	hasSubtasks: boolean;
+	dismiss: () => void;
+}
+
+export default function FlowInspection(props: Props) {
+	const card = <Details {...props} />;
+	return props.project ? <BrowserAccessProvider projectId={props.project}>{card}</BrowserAccessProvider> : card;
+}
+
+function Details({
+	task,
+	project,
+	state,
+	outsideScope,
+	zoom,
+	centerX,
+	middle,
+	milestone,
+	target,
+	onBounds,
+	ports,
+	dateFormat,
+	hasSubtasks,
+	dismiss,
+}: Props) {
+	const { t } = useI18n();
+	const { apiClient } = useBrowserAccess();
+	const panel = useRef<HTMLElement>(null);
+	const [record, setRecord] = useState<Task | null>();
+	useEffect(() => {
+		if (!task.rowSummary) return;
+		let active = true;
+		apiClient.fetchTask(task.id).then(
+			(result) => {
+				if (active) setRecord(result);
+			},
+			() => {
+				if (active) setRecord(null);
+			},
+		);
+		return () => {
+			active = false;
+		};
+	}, [apiClient, task.id, task.rowSummary]);
+	const body = task.rowSummary ? record : task;
+	const criteria = body?.acceptanceCriteriaItems ?? [];
+	useLayoutEffect(() => {
+		const box = panel.current;
+		const link = target();
+		if (!box || !link) return;
+		if (!box.offsetWidth && (box.contains(document.activeElement) || document.activeElement === document.body)) {
+			link.focus({ preventScroll: true });
+		} else if (box.offsetWidth && (document.activeElement === link || document.activeElement === document.body)) {
+			box.focus({ preventScroll: true });
+		}
+	});
+	// The layout owns the center and ports. Measure only the content size in map units.
+	useLayoutEffect(() => {
+		const box = panel.current;
+		const view = box?.closest<HTMLElement>(".flow-scroll");
+		if (!box || !view || !box.offsetWidth) return;
+		const measure = () => {
+			box.style.width = Math.min(hasSubtasks ? 378 : 345, Math.max(240, view.clientWidth - 28)) + "px";
+			box.style.maxHeight = Math.max(180, Math.min(540, view.clientHeight - 16)) + "px";
+			const width = box.offsetWidth / 1.5;
+			const height = box.offsetHeight / 1.5;
+			box.style.left = (centerX - width / 2) * 1.5 + "px";
+			box.style.top = (middle - height / 2) * 1.5 + "px";
+			onBounds((previous) =>
+				previous?.id === task.id && previous.width === width && previous.height === height
+					? previous
+					: { id: task.id, width, height },
+			);
+		};
+		measure();
+		if (typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(view);
+		observer.observe(box);
+		return () => observer.disconnect();
+	}, [task.id, hasSubtasks, centerX, middle, zoom, onBounds]);
+	return (
+		<article
+			data-flow-id={task.id}
+			ref={panel}
+			tabIndex={-1}
+			aria-label={task.title}
+			className="flow-inspection"
+			style={{ zoom: zoom / 1.5 }}
+			aria-current="true"
+		>
+			{ports}
+			<header className="flex items-center gap-2 px-4 pt-3 pb-2 text-xs text-ink-2">
+				<i className="flow-dot" data-status={state} />
+				<span className="font-mono font-semibold text-accent-strong">{task.id}</span>
+				<span className="mr-auto truncate">{task.status}</span>
+				<TaskLink
+					task={task}
+					overviewProject={project}
+					title={t("taskDetails.openSidePanel")}
+					className="focus-ring text-accent-strong font-medium"
+				>
+					{t("overview.open")}
+				</TaskLink>
+				<Button size="sm" variant="quiet" aria-label={t("common.close")} onClick={dismiss}>
+					×
+				</Button>
+			</header>
+			<div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 text-[13px] leading-5">
+				{outsideScope && <p className="text-xs text-you">{t("flow.outside")}</p>}
+				<h3 className="text-base font-semibold">{task.title}</h3>
+				<p className="text-xs text-ink-2 mt-1">
+					{[task.priority, ...task.assignee, milestone].filter(Boolean).join(" · ")}
+				</p>
+				{body === undefined && <p>{t("common.loading")}</p>}
+				{body === null && <p>{t("app.taskOpenFailed", { taskId: task.id })}</p>}
+				{body?.description && <p className="mt-3 whitespace-pre-wrap">{body.description}</p>}
+				{criteria.length > 0 && (
+					<>
+						<h4 className="mt-4 mb-1 flex justify-between text-xs font-medium text-ink-2">
+							{t("taskDetails.acceptanceCriteria")}
+							<span>
+								{criteria.filter((c) => c.checked).length}/{criteria.length}
+							</span>
+						</h4>
+						<ul>
+							{criteria.map((item) => (
+								<li key={item.index} className="flex items-start gap-2 py-0.5">
+									<input type="checkbox" checked={item.checked} readOnly disabled className="mt-1" />
+									{item.text}
+								</li>
+							))}
+						</ul>
+					</>
+				)}
+				<div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line-soft pt-3 text-xs text-ink-2 empty:hidden">
+					<TaskTags task={task} />
+					<OpenQuestionsMark task={body ?? task} />
+					{task.dueDate && (
+						<span className="w-full">
+							{t("common.duePrefix")} <StoredDate value={task.dueDate} dateFormat={dateFormat} />
+						</span>
+					)}
+				</div>
+			</div>
+		</article>
+	);
+}

@@ -1176,6 +1176,18 @@ describe("task detail routes", () => {
 		expect(new URLSearchParams(window.location.search).get("search")).toBe("lab");
 	});
 
+	it("suspends Flow beneath the standard task drawer and expanded task", async () => {
+		const container = await renderApp("/flow?task=BACK-101");
+		const graph = container.querySelector(".flow-scroll");
+		const panel = taskPageOf(container);
+		expect(graph).toBeTruthy();
+		expect(graph?.closest("[inert]")).toBeTruthy();
+		expect(panel?.textContent).toContain(tasks[0]!.title);
+		await click(Array.from(panel!.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Expand")!);
+		expect(graph?.isConnected).toBe(true);
+		expect(graph?.closest("[inert]")).toBeTruthy();
+	});
+
 	it("preserves a type filter through board task Back, Forward, and close navigation", async () => {
 		const container = await renderApp("/board?type=bug&lane=none");
 		assertState(

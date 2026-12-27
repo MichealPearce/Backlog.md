@@ -254,12 +254,15 @@ it("keeps root and child links distinct in All Tasks, including independent rows
 			const child = overviewTaskProject(new URL(link.href)) === "root";
 			expect(link.querySelector('[role="progressbar"]')?.textContent).toBe(child ? "1/1" : "0/1");
 		}
-		expect(mount.querySelector("main")?.textContent).toContain("2 Ready");
+		expect(mount.querySelector("main .flow-counts [role=img]")?.getAttribute("aria-label")).toContain("Ready: 2");
 		expect(buttons().some((button) => button.textContent?.includes("launch"))).toBe(false);
-		await click("Ship");
-		await click("Show blocker");
+		const ship = mount.querySelector<HTMLAnchorElement>('main a[href*="/TASK-3/"]');
+		expect(overviewTaskProject(new URL(ship!.href))).toBe("root");
+		await act(() => mount.querySelector<HTMLButtonElement>('[aria-label="Dependencies · TASK-3"]')!.click());
+		await click("Build");
 		expect(mount.querySelector('main a[href*="/TASK-2/"]')?.textContent).toContain("Build");
-		await click("Investigate");
+		expect(mount.querySelector('main a[href*="/TASK-2/"]')?.getAttribute("aria-current")).toBe("true");
+		expect(mount.querySelector('main a[href*="/TASK-4/"]')?.textContent).toContain("Investigate");
 		expect(mount.querySelector("main")?.textContent).toContain("TASK-99");
 		await click("Filter");
 		await click("Ready");
@@ -301,6 +304,7 @@ it("moves a card on the shared board only to the columns of its own project", as
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const { pathname } = new URL(String(input), "http://localhost");
 		if (pathname === "/api/workspace") return Response.json({ mode: "workspace", projects: children });
+		if (pathname === "/workspace/api/milestones") return Response.json([]);
 		if (init?.method === "POST") {
 			requests.push([pathname]);
 			return new Response(null, { status: 204 });
