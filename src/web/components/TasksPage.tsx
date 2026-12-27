@@ -32,7 +32,7 @@ import { OpenQuestionsIcon } from "./OpenQuestionsMark";
 import { PageHeader } from "./PageHeader";
 import { RecordFilterTabs } from "./RecordPage";
 import { SuccessToast } from "./SuccessToast";
-import TaskFilterPanel, { MilestoneFilter } from "./TaskFilterPanel";
+import TaskFilterPanel from "./TaskFilterPanel";
 import TaskFlowView from "./TaskFlowView";
 import TaskList from "./TaskList";
 import TaskToolbar from "./TaskToolbar";
@@ -453,12 +453,13 @@ export default function TasksPage({
 							{layout === "flow" ? (
 								!effectiveLoading && !showsEmptyOnboarding && (
 									<TaskFlowView
+										dateFormat={dateFormat}
+										statuses={statuses}
+										milestones={milestoneEntities}
+										archived={archivedMilestones}
 										tasks={tasks}
 										visibleTasks={visibleTasks}
 										priorities={availablePriorities}
-										filter={!isFilterPanelOpen && (
-											<MilestoneFilter filters={filters} milestones={milestones} milestoneEntities={allMilestones} onChange={changeFilters} />
-										)}
 									/>
 								)
 							) : layout === "list" ? (

@@ -389,7 +389,7 @@ export default function SuperprojectTasksView({
 						<section key={project.id} className="flex flex-col gap-2">
 							<h2 className="section-caption">{relativeLineageLabel(project, scopeId, byId)}</h2>
 							<div className="overview-card">
-								<TaskFlowView tasks={project.allTasks} visibleTasks={visibleTasks} priorities={project.priorities} project={project.id} />
+								<TaskFlowView statuses={project.overview?.workflow ?? []} tasks={project.allTasks} visibleTasks={visibleTasks} priorities={project.priorities} project={project.id} />
 							</div>
 						</section>
 					);
